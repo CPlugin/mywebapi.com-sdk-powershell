@@ -2,6 +2,28 @@
 
 All notable changes to the `MyWebApi` PowerShell module. The module follows [semver](https://semver.org/); while it is at `0.x`, a minor release may contain breaking changes.
 
+## [0.7.0]
+
+Real-time resilience and MT5 push events. The REST surface is unchanged.
+
+### Added
+
+- Automatic reconnect for `Connect-MT4Realtime` and `Connect-MT5Realtime`, on by default (`-NoReconnect` turns it off). After a lost connection the module retries after 0 s, 2 s, 10 s, 30 s and then every 30 s until `Disconnect-*Realtime`. Every attempt asks the session for a fresh access token, so a token that expired while the connection was down is renewed.
+- Subscriptions survive a reconnect: every `Register-*Realtime` subscription (per-symbol ticks and batched ticks, and the new MT5 categories) is remembered and repeated on the new connection before `Reconnected` is returned; `Unregister-*Realtime` forgets it. Server streams (`Trades`, `Users`, `Symbols` and `MarginCall` on MT4, `MarginCall` on MT5) are re-opened and keep feeding the same `Receive-*Realtime` output.
+- Status items in the `Receive-MT4Realtime` / `Receive-MT5Realtime` output: `Reconnecting` (`attempt`, `delayMilliseconds`, `error`), `Reconnected` (`attempt`, `generation`), `ResubscribeFailed` (`method`, `arguments`, `error`: the server refused one repeated subscription, the others are still repeated), `ItemsDropped` (`dropped`, `totalDropped`) and `Closed` (the connection ended and will not be re-opened).
+- `Register-MT5Realtime -Category AllTicks` (and `Unregister-MT5Realtime -Category AllTicks`) — the ticks of every symbol of the platform as `OnTick`, without naming symbols; repeated after a reconnect like the other subscriptions.
+- `Register-MT5Realtime -Category Users, Deals, Orders, Positions, Symbols` and the matching `Unregister-MT5Realtime` categories. `Receive-MT5Realtime` returns `OnUser`, `OnDeal`, `OnDealClean`, `OnOrder`, `OnOrderClean`, `OnOrderSync`, `OnPosition`, `OnPositionClean`, `OnPositionSync`, `OnSymbol` and `OnSymbolSync`. The `kind` of the change events is returned as its name (`Added`, `Updated`, `Deleted`, and `Archived`, `Restored` for users); the server currently sends it as a number, and a name on the wire is accepted too.
+
+### Changed
+
+- Items that arrive faster than they are read are still dropped when the 1024-item queue stays full, but the loss is no longer silent: it is counted, one `ItemsDropped` item is returned and a warning is written.
+- `Unregister-*Realtime -Category` accepts several values.
+
+### Notes
+
+- The server does not replay events that happened while a connection was down. After `Reconnected`, reconcile with the REST reads (open trades, users, symbols) before trusting the stream.
+- A connection that was closed by `Disconnect-*Realtime` is never re-opened.
+
 ## [0.6.1]
 
 ### Fixed

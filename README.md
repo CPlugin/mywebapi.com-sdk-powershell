@@ -226,6 +226,42 @@ Disconnect-MT5Realtime -Connection $rt
 
 While a symbol is subscribed to batches its per-tick `OnTick` events are not delivered; the two subscriptions are separate, so both can exist for one symbol. `Unregister-*Realtime -Category Ticks` (default) or `TicksBatch` stops one of them and keeps the connection open.
 
+### Reconnect, resubscribe and gaps
+
+A lost connection is re-opened automatically (after 0 s, 2 s, 10 s, 30 s, then every 30 s until `Disconnect-*Realtime`), each time with a fresh access token. The subscriptions you made with `Register-*Realtime` are repeated on the new connection and the server streams are re-opened, so `Receive-*Realtime` keeps returning events without any action from you. Pass `-NoReconnect` to `Connect-*Realtime` to turn this off.
+
+Besides the hub events, `Receive-*Realtime` returns status items you can react to:
+
+| Method | Meaning | Payload |
+|---|---|---|
+| `Reconnecting` | a reconnect attempt starts | `attempt`, `delayMilliseconds`, `error` (why the last attempt failed) |
+| `Reconnected` | the connection is back and the subscriptions are repeated | `attempt`, `generation` |
+| `ResubscribeFailed` | the server refused one repeated subscription (the rest are repeated) | `method`, `arguments`, `error` |
+| `ItemsDropped` | events arrived faster than they were read and were discarded | `dropped`, `totalDropped` |
+| `Closed` | the connection ended and will not be re-opened | `reason` |
+
+**The server does not replay events that happened while the connection was down.** After `Reconnected`, read the current state over REST (open trades, users, symbols) before you trust the stream again:
+
+```powershell
+Receive-MT5Realtime -Connection $rt -TimeoutSeconds 30 | ForEach-Object {
+    if ($_.Method -eq 'Reconnected') { $positions = Get-MT5PositionGetByGroup -TradePlatform $tp -Mask '*' }   # reconcile
+    else { $_ }
+}
+```
+
+### MT5 users, deals, orders, positions and symbols
+
+```powershell
+$rt = Connect-MT5Realtime -Session $session -TradePlatform $tp
+Register-MT5Realtime -Connection $rt -Category Orders, Positions
+
+Receive-MT5Realtime -Connection $rt -TimeoutSeconds 30 |
+    Where-Object Method -in 'OnOrder', 'OnPosition' |
+    ForEach-Object { '{0}  {1}' -f $_.Method, $_.Payload.kind }   # Added, Updated or Deleted
+```
+
+`-Category AllTicks` delivers the ticks of every symbol as `OnTick` without a `-Symbol`. `-Category Users` delivers `OnUser`, `Deals` `OnDeal` and `OnDealClean`, `Orders` `OnOrder`, `OnOrderClean` and `OnOrderSync`, `Positions` `OnPosition`, `OnPositionClean` and `OnPositionSync`, `Symbols` `OnSymbol` and `OnSymbolSync`. A `Clean` event says that all cached records of one login were dropped; a `Sync` event says the trade server finished pushing a full snapshot. `Unregister-MT5Realtime -Category Orders` stops one of them.
+
 ## Examples
 
 Runnable scripts live in [`examples/`](examples/):
