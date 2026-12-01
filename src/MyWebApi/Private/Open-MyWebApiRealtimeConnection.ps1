@@ -1,13 +1,14 @@
 function Open-MyWebApiRealtimeConnection {
-    # Opens one explicit SignalR connection for the supplied REST session. Automatic
-    # reconnect is intentionally disabled: the protocol's required signalr_token is
-    # embedded in the handshake URL, so reconnecting with a stale query token would be
-    # unsafe. Call Connect-MT*Realtime again after a disconnect to obtain a fresh token.
+    # Opens one SignalR connection for the supplied REST session and hands it to the compiled
+    # sink, which owns reconnecting. The protocol's required signalr_token is embedded in the
+    # handshake URL, so SignalR's own automatic reconnect (same URL, stale token) is not used:
+    # the sink rebuilds the connection with a fresh token from the session's token code instead.
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][ValidateSet('mt4','mt5')][string] $Hub,
         [string] $TradePlatform,
-        [object] $Connection
+        [object] $Connection,
+        [switch] $NoReconnect
     )
     if (-not ('MyWebApi.RealtimeSink' -as [type])) {
         throw 'Real-time support requires compatible SignalR client assemblies. Reinstall the packaged module or run scripts/restore-lib.sh with the supported PowerShell runtime.'
@@ -20,26 +21,34 @@ function Open-MyWebApiRealtimeConnection {
     if (-not $tp) { throw 'No trade platform: pass -TradePlatform or set -DefaultTradePlatform on Connect-MyWebApi.' }
 
     $token = Get-MyWebApiToken -Connection $ctx
-    $url = "{0}/hubs/{1}/v2?tradePlatform={2}&signalr_token={3}" -f $baseUri.AbsoluteUri.TrimEnd('/'), $Hub, [uri]::EscapeDataString($tp), [uri]::EscapeDataString($token)
-    $safeUrl = $url -replace '(?i)(signalr_token=)[^&]*', '$1<REDACTED>'
+    $safeUrl = "{0}/hubs/{1}/v2?tradePlatform={2}&signalr_token=<REDACTED>" -f $baseUri.AbsoluteUri.TrimEnd('/'), $Hub, [uri]::EscapeDataString($tp)
 
+    # * Every event the hub can push is registered up front, so a Register-* call only has to
+    #   subscribe. The status event carries the hub name: the v2 hubs push OnMT4ConnectionStatus
+    #   and OnMT5ConnectionStatus, with no shared OnConnectionStatus event.
+    $handlers = Get-MyWebApiRealtimeHandler -Hub $Hub
+
+    $options = [MyWebApi.RealtimeOptions]::new()
+    $options.Reconnect = -not $NoReconnect
+    $options.Handlers = [string[]]$handlers
+
+    $factory = [MyWebApi.SignalRHubLinkFactory]::new($baseUri.AbsoluteUri, $Hub, $tp)
+    $linkFactory = [Func[string, MyWebApi.IHubLink]]$factory.Create
+    $tokenProvider = $null
+    $tokenDelegate = $null
+    if (-not $NoReconnect) {
+        # Reconnects run on a thread with no runspace; the provider calls Get-MyWebApiToken in
+        # its own worker runspace, so the refresh logic and its endpoint checks stay in one place.
+        $manifest = Join-Path $MyInvocation.MyCommand.Module.ModuleBase 'MyWebApi.psd1'
+        $tokenProvider = [MyWebApi.RunspaceTokenProvider]::new($manifest, $ctx)
+        $tokenDelegate = [Func[System.Threading.CancellationToken, System.Threading.Tasks.Task[string]]]$tokenProvider.GetTokenAsync
+    }
+
+    $sink = $null
     try {
-        $builder = [Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilder]::new()
-        # signalr_token is retained because the v2 server may require this protocol.
-        # Automatic reconnect is not enabled; a fresh Connect call renews this URL/token.
-        $null = [Microsoft.AspNetCore.SignalR.Client.HubConnectionBuilderHttpExtensions]::WithUrl($builder, $url)
-        $connectionObject = $builder.Build()
-        $sink = [MyWebApi.RealtimeSink]::new($connectionObject)
-        # * The status event carries the hub name: the v2 hubs push OnMT4ConnectionStatus and
-        #   OnMT5ConnectionStatus, with no shared OnConnectionStatus event.
-        if ($Hub -eq 'mt4') {
-            $sink.On('OnMT4ConnectionStatus')
-            $sink.On('OnTick')
-        } else {
-            $sink.On('OnMT5ConnectionStatus')
-        }
-
-        $startTask = $sink.StartAsync()
+        $sink = [MyWebApi.RealtimeSink]::new($linkFactory, $tokenDelegate, $options)
+        $sink.Owned = $tokenProvider
+        $startTask = $sink.StartAsync($token)
         $timeout = Get-MyWebApiContextProperty -Context $ctx -Name 'RealtimeTimeoutSeconds'
         if ($null -eq $timeout -or [int]$timeout -lt 1) { $timeout = 30 }
         if (-not $startTask.Wait([Math]::Min([int]$timeout, 3600) * 1000)) {
@@ -57,6 +66,8 @@ function Open-MyWebApiRealtimeConnection {
             UrlForDiagnostics = $safeUrl
         }
     } catch {
+        if ($null -ne $sink) { try { $sink.Dispose() } catch { Write-Verbose "Realtime cleanup failed: $($_.Exception.Message)" } }
+        elseif ($null -ne $tokenProvider) { $tokenProvider.Dispose() }
         $message = $_.Exception.Message -replace '(?i)(signalr_token=)[^&\s]*', '$1<REDACTED>'
         throw "Failed to open SignalR connection at ${safeUrl}: $message"
     }

@@ -9,7 +9,19 @@ function Receive-MT5Realtime {
         bid, ask, last, lastTime, volumeExt and flags; batched subscriptions (-Category
         TicksBatch) arrive as Method OnTicksBatch with a payload of symbol and ticks, each tick
         carrying the same fields. The connection state arrives as Method OnMT5ConnectionStatus;
-        margin-call updates keep their own method name.
+        margin-call updates keep their own method name. The ticks of Register-MT5Realtime
+        -Category AllTicks arrive as OnTick. The MT5 events Register-MT5Realtime
+        -Category Users, Deals, Orders, Positions and Symbols subscribe to arrive as OnUser, OnDeal,
+        OnDealClean, OnOrder, OnOrderClean, OnOrderSync, OnPosition, OnPositionClean,
+        OnPositionSync, OnSymbol and OnSymbolSync; the Clean events say a login's cached records
+        were dropped, the Sync events say the server finished pushing a full snapshot.
+        Status items: besides the hub's own events the output carries Reconnecting (payload
+        attempt, delayMilliseconds, error), Reconnected (attempt, generation), ResubscribeFailed
+        (method, arguments, error: the server refused one repeated subscription), ItemsDropped
+        (dropped, totalDropped: items lost because the reader was too slow; a warning is also
+        written) and Closed (the connection ended for good). Events that happen while the
+        connection is down are not replayed by the server: after Reconnected, reconcile with the
+        REST reads (open trades, users, symbols) before trusting the stream.
     .PARAMETER Connection
         Connection object returned by Connect-MT5Realtime.
     .PARAMETER TimeoutSeconds
@@ -24,26 +36,5 @@ function Receive-MT5Realtime {
         [Parameter(Mandatory)][pscustomobject] $Connection,
         [ValidateRange(1, 3600)][int] $TimeoutSeconds = 30
     )
-    $timeoutMs = $TimeoutSeconds * 1000
-    while ($true) {
-        if ($Connection.Sink.HasFault) {
-            throw "Realtime connection fault: $($Connection.Sink.Fault.Message)"
-        }
-        $item = $null
-        try {
-            $received = $Connection.Sink.TryTake([ref]$item, $timeoutMs)
-        } catch {
-            if ($Connection.Sink.HasFault) { throw "Realtime connection fault: $($Connection.Sink.Fault.Message)" }
-            throw
-        }
-        if (-not $received) {
-            if ($Connection.Sink.HasFault) { throw "Realtime connection fault: $($Connection.Sink.Fault.Message)" }
-            break
-        }
-        if ($item.Error) { throw "Realtime connection fault: $($item.Error.Message)" }
-        [pscustomobject]@{
-            Method  = $item.Method
-            Payload = ($item.Json | ConvertFrom-Json -Depth 20)
-        }
-    }
+    Receive-MyWebApiRealtimeItem -Connection $Connection -TimeoutSeconds $TimeoutSeconds
 }

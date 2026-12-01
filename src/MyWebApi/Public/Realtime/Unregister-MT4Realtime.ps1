@@ -7,8 +7,8 @@ function Unregister-MT4Realtime {
         the per-tick subscription (UnsubscribeFromTicks), TicksBatch the batched one
         (UnsubscribeFromTicksBatch); the server keeps the two models apart, so both can be
         removed for the same symbol. Events of the removed subscription are no longer pushed;
-        payloads already queued are still returned by Receive-MT4Realtime. The connection
-        itself stays open.
+        payloads already queued are still returned by Receive-MT4Realtime. The removed subscription is
+        no longer repeated after a reconnect. The connection itself stays open.
     .PARAMETER Connection
         Connection object returned by Connect-MT4Realtime.
     .PARAMETER Category
@@ -26,23 +26,10 @@ function Unregister-MT4Realtime {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][pscustomobject] $Connection,
-        [ValidateSet('Ticks','TicksBatch')][string] $Category = 'Ticks',
+        [ValidateSet('Ticks','TicksBatch')][string[]] $Category = 'Ticks',
         [Parameter(Mandatory)][string[]] $Symbol,
         [ValidateRange(1, 3600)][int] $TimeoutSeconds
     )
-    if ($Connection.Sink.HasFault) { throw "Realtime connection fault: $($Connection.Sink.Fault.Message)" }
-    if (-not $PSBoundParameters.ContainsKey('TimeoutSeconds')) {
-        $TimeoutSeconds = if ($Connection.Session -and $Connection.Session.RealtimeTimeoutSeconds) { [int]$Connection.Session.RealtimeTimeoutSeconds } else { 30 }
-    }
-    $method = if ($Category -eq 'TicksBatch') { 'UnsubscribeFromTicksBatch' } else { 'UnsubscribeFromTicks' }
-    $what = if ($Category -eq 'TicksBatch') { 'the tick batch subscription' } else { 'the tick subscription' }
-    $ct = [System.Threading.CancellationToken]::None
-    foreach ($s in $Symbol) {
-        $task = [Microsoft.AspNetCore.SignalR.Client.HubConnectionExtensions]::InvokeAsync(
-            $Connection.Sink.Connection, $method, $s, $ct)
-        if (-not $task.Wait($TimeoutSeconds * 1000)) {
-            throw "Timed out removing $what of '$s' after $TimeoutSeconds second(s)."
-        }
-        [void]$task.GetAwaiter().GetResult()
-    }
+    Invoke-MyWebApiRealtimeRegistration -Hub 'mt4' -Connection $Connection -Action Unregister -Category $Category `
+        -Symbol $Symbol -TimeoutSeconds $(if ($PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds } else { 0 })
 }

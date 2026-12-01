@@ -7,7 +7,8 @@ function Register-MT4Realtime {
         arrives as an OnTick event from Receive-MT4Realtime. TicksBatch subscribes the same way
         but the server accumulates ticks and pushes them as one OnTicksBatch payload per symbol;
         a batched symbol receives no per-tick OnTick. Trades, Users, Symbols and MarginCall are
-        single server streams started once for the connection.
+        single server streams started once for the connection. Tick subscriptions are remembered
+        and repeated after an automatic reconnect; streams are re-opened.
     .PARAMETER Connection
         Connection object returned by Connect-MT4Realtime.
     .PARAMETER Category
@@ -39,37 +40,7 @@ function Register-MT4Realtime {
         [ValidateRange(1, 10000)][int] $MaxBatchSize = 200,
         [ValidateRange(1, 3600)][int] $TimeoutSeconds
     )
-    if ($Connection.Sink.HasFault) { throw "Realtime connection fault: $($Connection.Sink.Fault.Message)" }
-    $streamMethods = @{
-        Trades     = 'StreamTrades'
-        Users      = 'StreamUserUpdates'
-        Symbols    = 'StreamSymbolUpdates'
-        MarginCall = 'StreamMarginCallUpdates'
-    }
-    if (-not $PSBoundParameters.ContainsKey('TimeoutSeconds')) {
-        $TimeoutSeconds = if ($Connection.Session -and $Connection.Session.RealtimeTimeoutSeconds) { [int]$Connection.Session.RealtimeTimeoutSeconds } else { 30 }
-    }
-    $ct = [System.Threading.CancellationToken]::None
-    foreach ($c in $Category) {
-        if ($c -eq 'Ticks' -or $c -eq 'TicksBatch') {
-            if (-not $Symbol) { throw "-Symbol is required when subscribing to $c." }
-            foreach ($s in $Symbol) {
-                if ($c -eq 'Ticks') {
-                    $task = [Microsoft.AspNetCore.SignalR.Client.HubConnectionExtensions]::InvokeAsync(
-                        $Connection.Sink.Connection, 'SubscribeToTicks', $s, $ct)
-                    $failure = "Timed out registering tick subscription after $TimeoutSeconds second(s)."
-                } else {
-                    $task = [Microsoft.AspNetCore.SignalR.Client.HubConnectionExtensions]::InvokeAsync(
-                        $Connection.Sink.Connection, 'SubscribeToTicksBatch', $s, $IntervalMs, $MaxBatchSize, $ct)
-                    $failure = "Timed out registering the tick batch subscription of '$s' after $TimeoutSeconds second(s)."
-                }
-                if (-not $task.Wait($TimeoutSeconds * 1000)) {
-                    throw $failure
-                }
-                [void]$task.GetAwaiter().GetResult()
-            }
-        } else {
-            $Connection.Sink.StartStream($streamMethods[$c])
-        }
-    }
+    Invoke-MyWebApiRealtimeRegistration -Hub 'mt4' -Connection $Connection -Action Register -Category $Category `
+        -Symbol $Symbol -IntervalMs $IntervalMs -MaxBatchSize $MaxBatchSize `
+        -TimeoutSeconds $(if ($PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds } else { 0 })
 }

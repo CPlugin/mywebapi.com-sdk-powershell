@@ -1,4 +1,4 @@
-# Bounded consumer smoke for the fixed MyWebApi 0.6.0 artifact or nupkg.
+# Bounded consumer smoke for the fixed MyWebApi artifact or nupkg.
 [CmdletBinding()]
 param(
     [Parameter()][string] $ArtifactDir,
@@ -43,7 +43,7 @@ try {
     $manifestPath = Join-Path $ArtifactDir 'MyWebApi.psd1'
     if (-not (Test-Path $manifestPath)) { throw "MyWebApi.psd1 missing from artifact: $ArtifactDir" }
     $manifest = Test-ModuleManifest -Path $manifestPath
-    if ($manifest.Version -ne [version]'0.6.1') { throw "Expected module 0.6.1, got $($manifest.Version)." }
+    if ($manifest.Version -ne [version]'0.7.0') { throw "Expected module 0.7.0, got $($manifest.Version)." }
     Import-Module $manifestPath -Force
     $moduleImported = $true
     $exports = @(Get-Command -Module MyWebApi)
@@ -52,6 +52,7 @@ try {
     if (-not (Get-Command Unregister-MT4Realtime).Parameters.ContainsKey('Category')) { throw 'Unregister-MT4Realtime missing from the artifact.' }
     if (-not (Get-Command Get-MT4AdmBalanceCheck).Parameters.ContainsKey('Connection')) { throw 'Generated connection parameter missing.' }
     if (-not (Get-Command Invoke-MT4AdmBalanceFix).Parameters.ContainsKey('Confirm')) { throw 'SupportsShouldProcess missing from write cmdlet.' }
+    if (-not (Get-Command Connect-MT4Realtime).Parameters.ContainsKey('NoReconnect')) { throw 'Realtime -NoReconnect missing.' }
     if (-not (Get-Command Connect-MT4Realtime).Parameters.ContainsKey('Session')) { throw 'Realtime session parameter missing.' }
     if (-not (Get-Command Invoke-MT4AdmBalanceFix).Parameters.ContainsKey('RequestTimeout')) { throw 'Generated RequestTimeout parameter missing.' }
     if (-not (Get-Command Connect-MyWebApi).Parameters.ContainsKey('RequestTimeout')) { throw 'Session RequestTimeout parameter missing.' }
@@ -111,21 +112,29 @@ try {
     if (-not $b.CancellationSource.IsCancellationRequested) { throw 'Disconnect did not cancel the session token.' }
     Assert-Throws { Get-MT4ServerTime -Connection $b -TradePlatform 'tp-b' | Out-Null } 'disconnected|cancelled|cancel'
 
-    # Realtime status/tick path plus background fault propagation.
+    # Realtime status/tick path, reconnect reporting (default) and fault propagation (-NoReconnect).
     $rt = Connect-MT4Realtime -Session $a -TradePlatform 'tp-a'
     Register-MT4Realtime -Connection $rt -Category Ticks -Symbol 'EURUSD' -TimeoutSeconds 5
     $events = @(Receive-MT4Realtime -Connection $rt -TimeoutSeconds 5)
     if (@($events | Where-Object Method -eq 'OnMT4ConnectionStatus').Count -eq 0) { throw 'Realtime status event was not received.' }
     if (@($events | Where-Object Method -eq 'OnTick').Count -eq 0) { throw 'Realtime tick event was not received.' }
+    # A second connection without reconnect: a lost connection must still surface as an error.
+    $rtFixed = Connect-MT4Realtime -Session $a -TradePlatform 'tp-a' -NoReconnect
     Stop-Process -Id $servers[0].Id -Force
     Start-Sleep -Seconds 2
+    # 0.7 contract: the default connection does not throw, it reports that it is reconnecting.
+    $afterKill = $null
+    try { $afterKill = @(Receive-MT4Realtime -Connection $rt -TimeoutSeconds 2) }
+    catch { throw "A default realtime connection must reconnect, not throw: $($_.Exception.Message)" }
+    if (@($afterKill | Where-Object Method -eq 'Reconnecting').Count -eq 0) { throw 'Reconnecting item was not returned after the server was lost.' }
     $faultSeen = $false
-    try { @(Receive-MT4Realtime -Connection $rt -TimeoutSeconds 2) | Out-Null }
+    try { @(Receive-MT4Realtime -Connection $rtFixed -TimeoutSeconds 2) | Out-Null }
     catch { if ($_.Exception.Message -match 'fault|connection|closed') { $faultSeen = $true } else { throw } }
-    if (-not $faultSeen) { throw 'Background realtime fault was not propagated to Receive-MT4Realtime.' }
+    if (-not $faultSeen) { throw 'Background realtime fault was not propagated to Receive-MT4Realtime with -NoReconnect.' }
     try { Disconnect-MT4Realtime -Connection $rt -ErrorAction Stop } catch { }
+    try { Disconnect-MT4Realtime -Connection $rtFixed -ErrorAction Stop } catch { }
     Disconnect-MyWebApi -Connection $a
-    [pscustomobject]@{ status = 'ok'; exports = $exports.Count; package = [bool]$PackagePath; contexts = 'independent'; oauth_cross_origin_secret_sent = $false; safe_get_attempts = 3; request_timeout = 'header+outcome'; patch_body = $true; realtime = 'status+tick+fault'; cancellation = $true } | ConvertTo-Json -Compress
+    [pscustomobject]@{ status = 'ok'; exports = $exports.Count; package = [bool]$PackagePath; contexts = 'independent'; oauth_cross_origin_secret_sent = $false; safe_get_attempts = 3; request_timeout = 'header+outcome'; patch_body = $true; realtime = 'status+tick+reconnecting+fault'; cancellation = $true } | ConvertTo-Json -Compress
 }
 finally {
     foreach ($p in $servers) { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }

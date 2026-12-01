@@ -7,11 +7,16 @@ function Register-MT5Realtime {
         arrives as an OnTick event from Receive-MT5Realtime. TicksBatch subscribes the same way
         but the server accumulates ticks and pushes them as one OnTicksBatch payload per symbol;
         a batched symbol receives no per-tick OnTick. Margin calls are a single server stream,
-        started once for the connection.
+        started once for the connection. AllTicks needs no symbol: the ticks of every symbol of the
+        platform arrive as OnTick. Users, Deals, Orders, Positions and Symbols subscribe to the
+        hub's push events (OnUser, OnDeal, OnOrder, OnPosition, OnSymbol and their Clean and Sync
+        companions). Every subscription is remembered and repeated after an automatic reconnect;
+        streams are re-opened.
     .PARAMETER Connection
         Connection object returned by Connect-MT5Realtime.
     .PARAMETER Category
-        Event categories to subscribe to: Ticks, TicksBatch or MarginCall.
+        Event categories to subscribe to: Ticks, TicksBatch, AllTicks, MarginCall, Users, Deals,
+        Orders, Positions or Symbols.
     .PARAMETER Symbol
         Symbol or symbols to receive ticks for. Required when Category includes Ticks or TicksBatch.
     .PARAMETER IntervalMs
@@ -28,44 +33,20 @@ function Register-MT5Realtime {
     .EXAMPLE
         Register-MT5Realtime -Connection $rt -Category Ticks, MarginCall -Symbol EURUSD, XAUUSD
     .EXAMPLE
+        Register-MT5Realtime -Connection $rt -Category Users, Deals, Orders, Positions, Symbols
+    .EXAMPLE
         Register-MT5Realtime -Connection $rt -Category TicksBatch -Symbol EURUSD -IntervalMs 500 -MaxBatchSize 100
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][pscustomobject] $Connection,
-        [Parameter(Mandatory)][ValidateSet('Ticks','TicksBatch','MarginCall')][string[]] $Category,
+        [Parameter(Mandatory)][ValidateSet('Ticks','TicksBatch','MarginCall','AllTicks','Users','Deals','Orders','Positions','Symbols')][string[]] $Category,
         [string[]] $Symbol,
         [ValidateRange(20, 60000)][int] $IntervalMs = 200,
         [ValidateRange(1, 10000)][int] $MaxBatchSize = 200,
         [ValidateRange(1, 3600)][int] $TimeoutSeconds
     )
-    if ($Connection.Sink.HasFault) { throw "Realtime connection fault: $($Connection.Sink.Fault.Message)" }
-    if (-not $PSBoundParameters.ContainsKey('TimeoutSeconds')) {
-        $TimeoutSeconds = if ($Connection.Session -and $Connection.Session.RealtimeTimeoutSeconds) { [int]$Connection.Session.RealtimeTimeoutSeconds } else { 30 }
-    }
-    $ct = [System.Threading.CancellationToken]::None
-    foreach ($c in $Category) {
-        if ($c -eq 'Ticks' -or $c -eq 'TicksBatch') {
-            if (-not $Symbol) { throw "-Symbol is required when subscribing to $c." }
-            foreach ($s in $Symbol) {
-                if ($c -eq 'Ticks') {
-                    $task = [Microsoft.AspNetCore.SignalR.Client.HubConnectionExtensions]::InvokeAsync(
-                        $Connection.Sink.Connection, 'SubscribeToTicks', $s, $ct)
-                    $failure = "Timed out registering tick subscription for '$s' after $TimeoutSeconds second(s)."
-                } else {
-                    $task = [Microsoft.AspNetCore.SignalR.Client.HubConnectionExtensions]::InvokeAsync(
-                        $Connection.Sink.Connection, 'SubscribeToTicksBatch', $s, $IntervalMs, $MaxBatchSize, $ct)
-                    $failure = "Timed out registering the tick batch subscription of '$s' after $TimeoutSeconds second(s)."
-                }
-                if (-not $task.Wait($TimeoutSeconds * 1000)) {
-                    throw $failure
-                }
-                [void]$task.GetAwaiter().GetResult()
-            }
-        } else {
-            switch ($c) {
-                'MarginCall' { $Connection.Sink.StartStream('StreamMarginCallUpdates') }
-            }
-        }
-    }
+    Invoke-MyWebApiRealtimeRegistration -Hub 'mt5' -Connection $Connection -Action Register -Category $Category `
+        -Symbol $Symbol -IntervalMs $IntervalMs -MaxBatchSize $MaxBatchSize `
+        -TimeoutSeconds $(if ($PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds } else { 0 })
 }
