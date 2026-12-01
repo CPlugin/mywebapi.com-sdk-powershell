@@ -470,3 +470,67 @@ Describe 'MT5 record-change kind' {
         $t.Sink.Dispose()
     }
 }
+
+# method, property, member names in numeric order; built at discovery time because -ForEach reads it there
+$enumCases = @(
+    @{ method = 'OnUser';                  field = 'kind';            names = @('Added', 'Updated', 'Deleted', 'Archived', 'Restored') }
+    @{ method = 'OnDeal';                  field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'OnOrder';                 field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'OnPosition';              field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'OnSymbol';                field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'StreamTrades';            field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'StreamTrades';            field = 'cmd';             names = @('Buy', 'Sell', 'BuyLimit', 'SellLimit', 'BuyStop', 'SellStop', 'Balance', 'Credit') }
+    @{ method = 'StreamUserUpdates';       field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'StreamSymbolUpdates';     field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'StreamSymbolUpdates';     field = 'tradeMode';       names = @('No', 'Close', 'Full') }
+    @{ method = 'StreamMarginCallUpdates'; field = 'controllingType'; names = @('Percent', 'Currency') }
+    @{ method = 'StreamMarginCallUpdates'; field = 'levelType';       names = @('Ok', 'MarginCall', 'StopOut') }
+)
+
+Describe 'v2 hub enums by name' {
+
+    It 'converts <method>.<field> from a number, a name, a lower-case name, and passes an unknown value through' -ForEach $enumCases {
+        $convert = { param($m, $f, $v) InModuleScope MyWebApi -Parameters @{ m = $m; f = $f; v = $v } { (ConvertTo-MyWebApiRealtimePayload -Method $m -Json ('{"login":1,"' + $f + '":' + $v + '}')).$f } }
+        for ($i = 0; $i -lt $names.Count; $i++) {
+            & $convert $method $field "$i" | Should -Be $names[$i]
+            & $convert $method $field ('"' + $names[$i] + '"') | Should -Be $names[$i]
+            & $convert $method $field ('"' + $names[$i].ToLowerInvariant() + '"') | Should -Be $names[$i]
+            & $convert $method $field ('"' + $names[$i].ToUpperInvariant() + '"') | Should -Be $names[$i]
+        }
+        & $convert $method $field "$($names.Count + 40)" | Should -Be ($names.Count + 40)
+        & $convert $method $field '"Surprise"' | Should -Be 'Surprise'
+        & $convert $method $field '-1' | Should -Be -1
+        & $convert $method $field 'null' | Should -BeNullOrEmpty
+        & $convert $method $field '"3"' | Should -Be $(if ($names.Count -gt 3) { $names[3] } else { '3' })
+    }
+
+    It 'leaves other fields, other events and non-object payloads alone' {
+        InModuleScope MyWebApi {
+            (ConvertTo-MyWebApiRealtimePayload -Method 'OnTick' -Json '{"kind":1,"cmd":2}').cmd | Should -Be 2
+            (ConvertTo-MyWebApiRealtimePayload -Method 'StreamTrades' -Json '{"ticket":7,"volume":1}').ticket | Should -Be 7
+            ConvertTo-MyWebApiRealtimePayload -Method 'StreamTrades' -Json '[1,2]' | Should -HaveCount 2
+            (ConvertTo-MyWebApiRealtimePayload -Method 'StreamMarginCallUpdates' -Json '{"type":"MarginCall","direction":"Add"}').type | Should -Be 'MarginCall'
+        }
+    }
+
+    It 'presents the fields of an MT4 stream item by name through Receive-MT4Realtime' {
+        $t = New-TestSink
+        $rt = [pscustomobject]@{ Sink = $t.Sink; Session = $null }
+        Register-MT4Realtime -Connection $rt -Category Trades, Symbols, MarginCall
+        foreach ($stream in 'StreamTrades', 'StreamSymbolUpdates', 'StreamMarginCallUpdates') {
+            $deadline = [DateTime]::UtcNow.AddSeconds(5)
+            while (-not $t.Server.Link(0).HasStream($stream) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 5 }
+        }
+        $t.Server.Link(0).PushStream('StreamTrades', '{"kind":2,"cmd":"sell","order":9}')
+        $t.Server.Link(0).PushStream('StreamSymbolUpdates', '{"kind":"updated","tradeMode":1}')
+        $t.Server.Link(0).PushStream('StreamMarginCallUpdates', '{"login":5,"levelType":1,"controllingType":"Currency"}')
+        $out = @(Receive-MT4Realtime -Connection $rt -TimeoutSeconds 1)
+        ($out | Where-Object Method -eq 'StreamTrades').Payload.kind | Should -Be 'Deleted'
+        ($out | Where-Object Method -eq 'StreamTrades').Payload.cmd | Should -Be 'Sell'
+        ($out | Where-Object Method -eq 'StreamSymbolUpdates').Payload.kind | Should -Be 'Updated'
+        ($out | Where-Object Method -eq 'StreamSymbolUpdates').Payload.tradeMode | Should -Be 'Close'
+        ($out | Where-Object Method -eq 'StreamMarginCallUpdates').Payload.levelType | Should -Be 'MarginCall'
+        ($out | Where-Object Method -eq 'StreamMarginCallUpdates').Payload.controllingType | Should -Be 'Currency'
+        $t.Sink.Dispose()
+    }
+}

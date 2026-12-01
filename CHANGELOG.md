@@ -2,6 +2,14 @@
 
 All notable changes to the `MyWebApi` PowerShell module. The module follows [semver](https://semver.org/); while it is at `0.x`, a minor release may contain breaking changes.
 
+## [0.7.1]
+
+### Changed
+
+- The enum fields of the v2 real-time payloads are returned by name. Servers up to now send them as numbers; a later server release sends names, and both forms are accepted, in any letter case. Fields: MT4 `StreamTrades` `kind` (`Added`, `Updated`, `Deleted`) and `cmd` (`Buy`, `Sell`, `BuyLimit`, `SellLimit`, `BuyStop`, `SellStop`, `Balance`, `Credit`); `StreamUserUpdates` `kind`; `StreamSymbolUpdates` `kind` and `tradeMode` (`No`, `Close`, `Full`); `StreamMarginCallUpdates` `controllingType` (`Percent`, `Currency`) and `levelType` (`Ok`, `MarginCall`, `StopOut`); and the MT5 `kind` of `OnUser`, `OnDeal`, `OnOrder`, `OnPosition` and `OnSymbol` from 0.7.0.
+- A value that is not known (a number out of range, an unknown name) is returned exactly as it arrived, so a newer server never breaks the stream.
+- Compatibility: scripts that compared these fields with numbers must compare with the names; no cmdlet, parameter or other field changes.
+
 ## [0.7.0]
 
 Real-time resilience and MT5 push events. The REST surface is unchanged.

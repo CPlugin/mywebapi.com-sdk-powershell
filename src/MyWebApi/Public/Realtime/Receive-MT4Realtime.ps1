@@ -3,7 +3,10 @@ function Receive-MT4Realtime {
     .DESCRIPTION
         Returns payloads made with Register-MT4Realtime as objects with Method and Payload
         properties; batched ticks arrive as Method OnTicksBatch with a payload of symbol and
-        ticks. The connection state arrives as Method OnMT4ConnectionStatus.
+        ticks. The connection state arrives as Method OnMT4ConnectionStatus. Enum fields are returned by
+        name (the server may send numbers; both are accepted): kind of StreamTrades, StreamUserUpdates
+        and StreamSymbolUpdates, cmd of StreamTrades, tradeMode of StreamSymbolUpdates, and
+        controllingType and levelType of StreamMarginCallUpdates. An unknown value is returned as it arrived.
         Status items: besides the hub's own events the output carries Reconnecting (payload
         attempt, delayMilliseconds, error), Reconnected (attempt, generation), ResubscribeFailed
         (method, arguments, error: the server refused one repeated subscription), ItemsDropped

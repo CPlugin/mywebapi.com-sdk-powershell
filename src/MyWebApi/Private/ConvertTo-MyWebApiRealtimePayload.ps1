@@ -1,29 +1,76 @@
 function ConvertTo-MyWebApiRealtimePayload {
-    # Parses one payload. The MT5 v2 hub serializes the record-change `kind` of OnUser, OnDeal,
-    # OnOrder, OnPosition and OnSymbol as a number (enums without a string converter), so it is
-    # presented as its name. A name already on the wire (a later server release) passes through
-    # unchanged, as does a number outside the known range.
+    # Parses one payload and presents the enum fields of the v2 hub payloads by name. Production
+    # servers send them as numbers, a newer release sends names; both are accepted. A name is
+    # returned in its canonical spelling (any letter case is accepted). A value that is not known
+    # (a number out of range, an unknown name, an unexpected type) is passed through unchanged
+    # so a newer server never breaks the stream.
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string] $Method,
         [Parameter(Mandatory)][string] $Json
     )
     $payload = $Json | ConvertFrom-Json -Depth 20
-    $changeKinds = @('Added', 'Updated', 'Deleted')
-    $names = switch ($Method) {
-        'OnUser'     { @('Added', 'Updated', 'Deleted', 'Archived', 'Restored') }
-        'OnDeal'     { $changeKinds }
-        'OnOrder'    { $changeKinds }
-        'OnPosition' { $changeKinds }
-        'OnSymbol'   { $changeKinds }
-        default      { $null }
-    }
-    if ($names -and $payload -is [pscustomobject]) {
-        $property = $payload.PSObject.Properties['kind']
-        if ($property -and ($property.Value -is [ValueType]) -and ($property.Value -isnot [bool])) {
-            $index = [int64]$property.Value
-            if ($index -ge 0 -and $index -lt $names.Count) { $property.Value = $names[$index] }
+    $fields = Get-MyWebApiRealtimeEnumField -Method $Method
+    if ($fields -and $payload -is [pscustomobject]) {
+        foreach ($field in $fields.Keys) {
+            $property = $payload.PSObject.Properties[$field]
+            if ($property) { $property.Value = ConvertTo-MyWebApiEnumName -Value $property.Value -Names $fields[$field] }
         }
     }
     $payload
+}
+
+function ConvertTo-MyWebApiEnumName {
+    [CmdletBinding()]
+    param([AllowNull()][object] $Value, [Parameter(Mandatory)][string[]] $Names)
+    if ($Value -is [string]) {
+        $text = $Value.Trim()
+        if ($text -match '^\d+$') { $Value = [int64]$text }
+        else {
+            foreach ($name in $Names) { if ([string]::Equals($name, $text, [StringComparison]::OrdinalIgnoreCase)) { return $name } }
+            return $Value
+        }
+    }
+    if ($Value -is [ValueType] -and $Value -isnot [bool] -and $Value -isnot [double] -and $Value -isnot [single] -and $Value -isnot [decimal]) {
+        $index = [int64]$Value
+        if ($index -ge 0 -and $index -lt $Names.Count) { return $Names[$index] }
+    } elseif ($Value -is [double] -and $Value -eq [Math]::Floor($Value) -and $Value -ge 0 -and $Value -lt $Names.Count) {
+        return $Names[[int]$Value]
+    }
+    $Value
+}
+
+function Get-MyWebApiRealtimeEnumField {
+    # Enum fields of the v2 hub payloads, by event or stream name: property -> member names in
+    # the order of their numeric values on the server.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string] $Method)
+    $change = @('Added', 'Updated', 'Deleted')
+    switch ($Method) {
+        'OnUser'     { @{ kind = @('Added', 'Updated', 'Deleted', 'Archived', 'Restored') } }
+        'OnDeal'     { @{ kind = $change } }
+        'OnOrder'    { @{ kind = $change } }
+        'OnPosition' { @{ kind = $change } }
+        'OnSymbol'   { @{ kind = $change } }
+        'StreamTrades' {
+            @{
+                kind = $change
+                cmd  = @('Buy', 'Sell', 'BuyLimit', 'SellLimit', 'BuyStop', 'SellStop', 'Balance', 'Credit')
+            }
+        }
+        'StreamUserUpdates' { @{ kind = $change } }
+        'StreamSymbolUpdates' {
+            @{
+                kind      = $change
+                tradeMode = @('No', 'Close', 'Full')
+            }
+        }
+        'StreamMarginCallUpdates' {
+            @{
+                controllingType = @('Percent', 'Currency')
+                levelType       = @('Ok', 'MarginCall', 'StopOut')
+            }
+        }
+        default { $null }
+    }
 }
