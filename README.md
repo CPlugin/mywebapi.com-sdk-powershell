@@ -230,6 +230,8 @@ While a symbol is subscribed to batches its per-tick `OnTick` events are not del
 
 A lost connection is re-opened automatically (after 0 s, 2 s, 10 s, 30 s, then every 30 s until `Disconnect-*Realtime`), each time with a fresh access token. The subscriptions you made with `Register-*Realtime` are repeated on the new connection and the server streams are re-opened, so `Receive-*Realtime` keeps returning events without any action from you. Pass `-NoReconnect` to `Connect-*Realtime` to turn this off.
 
+Enum values in the payloads (`kind`, `cmd`, `tradeMode`, `controllingType`, `levelType`) arrive by name; numbers from older servers are accepted too and shown as names.
+
 Besides the hub events, `Receive-*Realtime` returns status items you can react to:
 
 | Method | Meaning | Payload |

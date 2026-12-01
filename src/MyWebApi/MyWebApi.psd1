@@ -1,6 +1,6 @@
 @{
     RootModule        = 'MyWebApi.psm1'
-    ModuleVersion        = '0.7.0'
+    ModuleVersion        = '0.7.1'
     GUID              = 'b7e2c1a4-9f3d-4c8e-8a2b-3d5f6e7a8b9c'
     Author            = 'CPlugin'
     CompanyName       = 'CPlugin'
@@ -487,7 +487,7 @@
             LicenseUri   = 'https://github.com/CPlugin/mywebapi.com-sdk-powershell/blob/main/LICENSE'
             # * Product site; the source repository is named in Description and LicenseUri (PSData has no repository field).
             ProjectUri   = 'https://mywebapi.com'
-            ReleaseNotes = '0.7.0: real-time connections reconnect automatically with a fresh token, repeat the subscriptions made with Register-MT4Realtime and Register-MT5Realtime, and re-open their streams; Receive-MT4Realtime and Receive-MT5Realtime also return Reconnecting, Reconnected, ResubscribeFailed, ItemsDropped and Closed items. Register-MT5Realtime gains the categories Users, Deals, Orders, Positions and Symbols. Events that happen while a connection is down are not replayed by the server: reconcile with the REST reads after Reconnected. 0.6.0: cmdlets regenerated from the refreshed WebAPI v2 specification of 24.11.2026 - 456 generated cmdlets, 469 exported functions, no cmdlet added, removed or renamed. The subscription configuration model MT5ConSubscription carries priceCost, the real cost the client is charged, next to the list price; the subscription history model MT5SubscriptionHistory carries the action time in seconds since 1970-01-01. Bodies stay free-form hashtables and responses pass through unchanged, so the new fields need no code change - the generated help follows the refreshed specification.'
+            ReleaseNotes = '0.7.1: the enum fields of the v2 real-time payloads are returned by name whether the server sends a number (current servers) or a name (later servers); an unknown value is passed through unchanged. 0.7.0: real-time connections reconnect automatically with a fresh token, repeat the subscriptions made with Register-MT4Realtime and Register-MT5Realtime, and re-open their streams; Receive-MT4Realtime and Receive-MT5Realtime also return Reconnecting, Reconnected, ResubscribeFailed, ItemsDropped and Closed items. Register-MT5Realtime gains the categories Users, Deals, Orders, Positions and Symbols. Events that happen while a connection is down are not replayed by the server: reconcile with the REST reads after Reconnected. 0.6.0: cmdlets regenerated from the refreshed WebAPI v2 specification of 24.11.2026 - 456 generated cmdlets, 469 exported functions, no cmdlet added, removed or renamed. The subscription configuration model MT5ConSubscription carries priceCost, the real cost the client is charged, next to the list price; the subscription history model MT5SubscriptionHistory carries the action time in seconds since 1970-01-01. Bodies stay free-form hashtables and responses pass through unchanged, so the new fields need no code change - the generated help follows the refreshed specification.'
         }
     }
 }
