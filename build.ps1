@@ -23,4 +23,4 @@ $cfg.Run.PassThru = $true
 $cfg.Output.Verbosity = 'Detailed'
 $result = Invoke-Pester -Configuration $cfg
 if ($null -eq $result -or $result.TotalCount -lt 1) { throw 'Pester discovered zero tests.' }
-if ($result.FailedCount -gt 0) { throw "$($result.FailedCount) Pester test(s) failed." }
+if ($result.FailedCount -gt 0 -or $result.FailedContainersCount -gt 0 -or $result.FailedBlocksCount -gt 0) { throw "Pester failed: $($result.FailedCount) test(s), $($result.FailedBlocksCount) block(s), $($result.FailedContainersCount) container(s)." }

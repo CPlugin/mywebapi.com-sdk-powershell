@@ -471,26 +471,25 @@ Describe 'MT5 record-change kind' {
     }
 }
 
-Describe 'v2 hub enums by name' {
-    BeforeAll {
-        # method, property, member names in numeric order
-        $script:enumCases = @(
-            @{ method = 'OnUser';                  field = 'kind';            names = @('Added', 'Updated', 'Deleted', 'Archived', 'Restored') }
-            @{ method = 'OnDeal';                  field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
-            @{ method = 'OnOrder';                 field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
-            @{ method = 'OnPosition';              field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
-            @{ method = 'OnSymbol';                field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
-            @{ method = 'StreamTrades';            field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
-            @{ method = 'StreamTrades';            field = 'cmd';             names = @('Buy', 'Sell', 'BuyLimit', 'SellLimit', 'BuyStop', 'SellStop', 'Balance', 'Credit') }
-            @{ method = 'StreamUserUpdates';       field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
-            @{ method = 'StreamSymbolUpdates';     field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
-            @{ method = 'StreamSymbolUpdates';     field = 'tradeMode';       names = @('No', 'Close', 'Full') }
-            @{ method = 'StreamMarginCallUpdates'; field = 'controllingType'; names = @('Percent', 'Currency') }
-            @{ method = 'StreamMarginCallUpdates'; field = 'levelType';       names = @('Ok', 'MarginCall', 'StopOut') }
-        )
-    }
+# method, property, member names in numeric order; built at discovery time because -ForEach reads it there
+$enumCases = @(
+    @{ method = 'OnUser';                  field = 'kind';            names = @('Added', 'Updated', 'Deleted', 'Archived', 'Restored') }
+    @{ method = 'OnDeal';                  field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'OnOrder';                 field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'OnPosition';              field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'OnSymbol';                field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'StreamTrades';            field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'StreamTrades';            field = 'cmd';             names = @('Buy', 'Sell', 'BuyLimit', 'SellLimit', 'BuyStop', 'SellStop', 'Balance', 'Credit') }
+    @{ method = 'StreamUserUpdates';       field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'StreamSymbolUpdates';     field = 'kind';            names = @('Added', 'Updated', 'Deleted') }
+    @{ method = 'StreamSymbolUpdates';     field = 'tradeMode';       names = @('No', 'Close', 'Full') }
+    @{ method = 'StreamMarginCallUpdates'; field = 'controllingType'; names = @('Percent', 'Currency') }
+    @{ method = 'StreamMarginCallUpdates'; field = 'levelType';       names = @('Ok', 'MarginCall', 'StopOut') }
+)
 
-    It 'converts <method>.<field> from a number, a name, a lower-case name, and passes an unknown value through' -ForEach $script:enumCases {
+Describe 'v2 hub enums by name' {
+
+    It 'converts <method>.<field> from a number, a name, a lower-case name, and passes an unknown value through' -ForEach $enumCases {
         $convert = { param($m, $f, $v) InModuleScope MyWebApi -Parameters @{ m = $m; f = $f; v = $v } { (ConvertTo-MyWebApiRealtimePayload -Method $m -Json ('{"login":1,"' + $f + '":' + $v + '}')).$f } }
         for ($i = 0; $i -lt $names.Count; $i++) {
             & $convert $method $field "$i" | Should -Be $names[$i]
