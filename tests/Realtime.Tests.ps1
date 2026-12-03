@@ -645,6 +645,8 @@ Describe 'hub arguments are always passed in full' {
         Read-Until -Sink $script:t.Sink -Method 'Reconnected' | Out-Null
         $deadline = [DateTime]::UtcNow.AddSeconds(5)
         while (@($script:t.Server.Link(1).Invocations | Where-Object { $_ -like 'stream:*' }).Count -lt 1 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 5 }
+        Write-Host "DIAG ps=$($PSVersionTable.PSVersion) rt=$([Environment]::Version) links=$($script:t.Server.LinkCount) l0=[$(@($script:t.Server.Link(0).Invocations) -join ';')] l1=[$(@($script:t.Server.Link(1).Invocations) -join ';')] fault=[$($script:t.Sink.Fault)]"
+        $diag = @(); for ($i = 0; $i -lt 20; $i++) { $x = Read-Item -Sink $script:t.Sink -TimeoutMs 200; if ($null -eq $x) { break }; $diag += "$($x.Method):$($x.Json)" }; Write-Host "DIAG items=$($diag -join ' | ')"
         @($script:t.Server.Link(1).Invocations) | Should -Contain 'SubscribeToTicksBatch(EURUSD,200,200)'
         @($script:t.Server.Link(1).Invocations) | Should -Contain 'SubscribeToTicksOHLC(60)'
         @($script:t.Server.Link(1).Invocations) | Should -Contain 'stream:StreamTicks(EURUSD)'
