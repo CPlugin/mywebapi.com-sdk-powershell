@@ -10,11 +10,16 @@ function ConvertTo-MyWebApiRealtimePayload {
         [Parameter(Mandatory)][string] $Json
     )
     $payload = $Json | ConvertFrom-Json -Depth 20
-    $fields = Get-MyWebApiRealtimeEnumField -Method $Method
+    # OnMarginUpdate carries the records of StreamMarginCallUpdates in its margins list.
+    $fields = Get-MyWebApiRealtimeEnumField -Method $(if ($Method -eq 'OnMarginUpdate') { 'StreamMarginCallUpdates' } else { $Method })
     if ($fields -and $payload -is [pscustomobject]) {
-        foreach ($field in $fields.Keys) {
-            $property = $payload.PSObject.Properties[$field]
-            if ($property) { $property.Value = ConvertTo-MyWebApiEnumName -Value $property.Value -Names $fields[$field] }
+        $records = if ($Method -ne 'OnMarginUpdate') { @($payload) } elseif ($payload.PSObject.Properties['margins']) { @($payload.margins) } else { @() }
+        foreach ($record in $records) {
+            if ($record -isnot [pscustomobject]) { continue }
+            foreach ($field in $fields.Keys) {
+                $property = $record.PSObject.Properties[$field]
+                if ($property) { $property.Value = ConvertTo-MyWebApiEnumName -Value $property.Value -Names $fields[$field] }
+            }
         }
     }
     $payload
@@ -52,6 +57,8 @@ function Get-MyWebApiRealtimeEnumField {
         'OnOrder'    { @{ kind = $change } }
         'OnPosition' { @{ kind = $change } }
         'OnSymbol'   { @{ kind = $change } }
+        'OnSymbolUpdate' { @{ kind = $change; tradeMode = @('No', 'Close', 'Full') } }
+        'OnOnlineUpdate' { @{ type = @('Add', 'Delete', 'Update', 'ChangeGrp') } }
         'StreamTrades' {
             @{
                 kind = $change

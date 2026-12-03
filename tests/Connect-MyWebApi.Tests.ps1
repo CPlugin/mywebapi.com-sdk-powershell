@@ -32,6 +32,18 @@ Describe 'Connect-MyWebApi' {
         }
     }
 
+    It 'never shows the access token when the session is printed, alone or inside another object' {
+        Mock -ModuleName MyWebApi Invoke-MyWebApiHttpJson {}
+        $session = Connect-MyWebApi -BaseUrl 'https://api.example' -AccessToken 'tok-must-not-print'
+        $holder = [pscustomobject]@{ Hub = 'mt4'; Session = $session }
+
+        ($session | Out-String)                  | Should -Not -Match 'tok-must-not-print'
+        ($holder | Out-String)                   | Should -Not -Match 'tok-must-not-print'
+        ($holder | Format-List | Out-String)     | Should -Not -Match 'tok-must-not-print'
+        "$session"                               | Should -Be 'MyWebApi session (https://api.example)'
+        $session.AccessToken                     | Should -Be 'tok-must-not-print'
+    }
+
     It 'resolves the Staging environment preset' {
         InModuleScope MyWebApi {
             Mock Invoke-MyWebApiHttpJson {}

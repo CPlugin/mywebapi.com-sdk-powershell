@@ -1,6 +1,6 @@
 # SDK Examples — MyWebApi (PowerShell)
 
-Three progressive examples showing how to use the `MyWebApi` PowerShell module. Each builds on the previous one, adding a new capability.
+Four examples showing how to use the `MyWebApi` PowerShell module. Each builds on the previous one, adding a new capability.
 
 > **WARNING — Example 03 with `-Live`**
 > Running `pwsh examples/03-trading-terminal.ps1 -Live` places **real market orders** on the configured MT4 trade server. Only do this against a demo or test account. The default dry-run mode is safe and prints the request body without sending anything.
@@ -11,7 +11,7 @@ Three progressive examples showing how to use the `MyWebApi` PowerShell module. 
 
 Run from the repository root so the relative `Import-Module ./src/MyWebApi/MyWebApi.psd1` path in each script resolves.
 
-The real-time examples (02, 03) need the module's SignalR client library restored/packaged — see `scripts/restore-lib.sh` / `build.ps1` in the repo root. A fully built module (`./build.ps1`) covers this.
+The real-time examples (02, 03, 04) need the module's SignalR client library restored/packaged — see `scripts/restore-lib.sh` / `build.ps1` in the repo root. A fully built module (`./build.ps1`) covers this.
 
 ---
 
@@ -21,7 +21,7 @@ You need **credentials only** — no manual platform lookup required.
 
 ```powershell
 Copy-Item .env.example .env
-# Fill in WEBAPI_CLIENT_ID and WEBAPI_CLIENT_SECRET
+# Fill in CPLUGIN_WEBAPI_CLIENT_ID and CPLUGIN_WEBAPI_CLIENT_SECRET
 # WEBAPI_ENV defaults to Staging — no other changes needed
 
 # Load .env into the current session (pwsh has no built-in .env loader):
@@ -62,7 +62,7 @@ Create API keys (client ID and client secret) in the **Toolbox**:
 - **Staging:** <https://pre.toolbox.cplugin.com>
 - **Production:** <https://toolbox.cplugin.com>
 
-Fill in `WEBAPI_CLIENT_ID` and `WEBAPI_CLIENT_SECRET` with the credentials from the Toolbox. Both are required.
+Fill in `CPLUGIN_WEBAPI_CLIENT_ID` and `CPLUGIN_WEBAPI_CLIENT_SECRET` with the credentials from the Toolbox. Both are required.
 
 ### Optional variables
 
@@ -138,6 +138,18 @@ pwsh examples/03-trading-terminal.ps1 -Live
 ```
 
 Only use `-Live` on a demo/test MT4 server. The volume defaults to 10 internal units (0.1 lot). Override with `WEBAPI_VOLUME` if needed.
+
+---
+
+## Example 04 — MT5 Deals and Positions (`04-mt5-deals-and-positions.ps1`)
+
+**What it shows:** deals and positions as they happen, without polling (the scenario of a CRM that follows the trade server).
+
+Subscribes to `Deals` and `Positions` on the MT5 real-time hub and prints one line per event (`OnDeal`, `OnPosition`, with the change `kind` Added, Updated or Deleted). It runs until you press Ctrl-C and then closes the connection. After a reconnect it prints a reminder: events that happened during the outage are not replayed, so re-read the open positions over REST.
+
+```powershell
+pwsh examples/04-mt5-deals-and-positions.ps1
+```
 
 ---
 
