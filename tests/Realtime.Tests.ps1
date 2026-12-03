@@ -17,7 +17,7 @@ namespace MyWebApiUnderTest
     public sealed class FakeLink : IHubLink
     {
         public string Token;
-        public bool Connected;
+        public volatile bool Connected;
         public readonly System.Collections.Concurrent.ConcurrentQueue<string> Invocations = new System.Collections.Concurrent.ConcurrentQueue<string>();
         public readonly System.Collections.Generic.HashSet<string> RefuseMethods = new System.Collections.Generic.HashSet<string>();
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Action<string>> _handlers = new System.Collections.Concurrent.ConcurrentDictionary<string, Action<string>>();
@@ -41,6 +41,8 @@ namespace MyWebApiUnderTest
             if (!Connected) throw new InvalidOperationException("The connection is not active.");
             Invocations.Enqueue("stream:" + method + "(" + string.Join(",", System.Linq.Enumerable.Select(args ?? new object[0], a => a == null ? "null" : a.ToString())) + ")");
             var channel = _streams.GetOrAdd(method, _ => System.Threading.Channels.Channel.CreateUnbounded<string>());
+            // A drop between the check above and this registration did not see the channel: end it here.
+            if (!Connected) channel.Writer.TryComplete(new InvalidOperationException("connection lost"));
             await foreach (var item in channel.Reader.ReadAllAsync(ct)) yield return item;
         }
         public void Push(string method, string json) { _handlers[method](json); }
@@ -645,8 +647,6 @@ Describe 'hub arguments are always passed in full' {
         Read-Until -Sink $script:t.Sink -Method 'Reconnected' | Out-Null
         $deadline = [DateTime]::UtcNow.AddSeconds(5)
         while (@($script:t.Server.Link(1).Invocations | Where-Object { $_ -like 'stream:*' }).Count -lt 1 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 5 }
-        Write-Host "DIAG ps=$($PSVersionTable.PSVersion) rt=$([Environment]::Version) links=$($script:t.Server.LinkCount) l0=[$(@($script:t.Server.Link(0).Invocations) -join ';')] l1=[$(@($script:t.Server.Link(1).Invocations) -join ';')] fault=[$($script:t.Sink.Fault)]"
-        $diag = @(); for ($i = 0; $i -lt 20; $i++) { $x = Read-Item -Sink $script:t.Sink -TimeoutMs 200; if ($null -eq $x) { break }; $diag += "$($x.Method):$($x.Json)" }; Write-Host "DIAG items=$($diag -join ' | ')"
         @($script:t.Server.Link(1).Invocations) | Should -Contain 'SubscribeToTicksBatch(EURUSD,200,200)'
         @($script:t.Server.Link(1).Invocations) | Should -Contain 'SubscribeToTicksOHLC(60)'
         @($script:t.Server.Link(1).Invocations) | Should -Contain 'stream:StreamTicks(EURUSD)'
