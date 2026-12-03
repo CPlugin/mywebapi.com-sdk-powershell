@@ -36,6 +36,9 @@ namespace MyWebApiUnderTest
         }
         public async System.Collections.Generic.IAsyncEnumerable<string> StreamAsync(string method, object[] args, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken ct)
         {
+            // Like HubConnection: a stream cannot start on a connection that is gone (a drop can win the race
+            // with a stream the sink opens in the background).
+            if (!Connected) throw new InvalidOperationException("The connection is not active.");
             Invocations.Enqueue("stream:" + method + "(" + string.Join(",", System.Linq.Enumerable.Select(args ?? new object[0], a => a == null ? "null" : a.ToString())) + ")");
             var channel = _streams.GetOrAdd(method, _ => System.Threading.Channels.Channel.CreateUnbounded<string>());
             await foreach (var item in channel.Reader.ReadAllAsync(ct)) yield return item;
