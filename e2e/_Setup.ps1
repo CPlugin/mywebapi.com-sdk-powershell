@@ -8,8 +8,8 @@
 #
 # Required env vars (all three must be set for $script:E2EEnabled to be true):
 #   WEBAPI_E2E             — opt-in flag, must be exactly '1'
-#   WEBAPI_CLIENT_ID       — OAuth2 client_id (manager credential)
-#   WEBAPI_CLIENT_SECRET   — OAuth2 client_secret
+#   CPLUGIN_WEBAPI_CLIENT_ID     — OAuth2 client_id (manager credential); WEBAPI_CLIENT_ID is still accepted
+#   CPLUGIN_WEBAPI_CLIENT_SECRET — OAuth2 client_secret; WEBAPI_CLIENT_SECRET is still accepted
 #
 # Connection target — EITHER of:
 #   WEBAPI_BASE_URL + WEBAPI_AUTHORITY   — custom deployment (both required together)
@@ -20,7 +20,9 @@
 #   WEBAPI_SYMBOL               — symbol for tick streaming (default: EURUSD)
 #   WEBAPI_E2E_TICK_TIMEOUT_MS  — ms to wait for the first tick (default: 20000)
 
-$script:E2EEnabled = $env:WEBAPI_E2E -eq '1' -and $env:WEBAPI_CLIENT_ID -and $env:WEBAPI_CLIENT_SECRET
+$script:E2EClientId     = if ($env:CPLUGIN_WEBAPI_CLIENT_ID) { $env:CPLUGIN_WEBAPI_CLIENT_ID } else { $env:WEBAPI_CLIENT_ID }
+$script:E2EClientSecret = if ($env:CPLUGIN_WEBAPI_CLIENT_SECRET) { $env:CPLUGIN_WEBAPI_CLIENT_SECRET } else { $env:WEBAPI_CLIENT_SECRET }
+$script:E2EEnabled = $env:WEBAPI_E2E -eq '1' -and $script:E2EClientId -and $script:E2EClientSecret
 $script:E2ESymbol  = if ($env:WEBAPI_SYMBOL) { $env:WEBAPI_SYMBOL } else { 'EURUSD' }
 $script:E2ETickTimeoutSec = [math]::Max(1, [int][math]::Ceiling(([double]$(if ($env:WEBAPI_E2E_TICK_TIMEOUT_MS) { $env:WEBAPI_E2E_TICK_TIMEOUT_MS } else { 20000 })) / 1000))
 
@@ -34,17 +36,17 @@ function Connect-E2E {
     param()
 
     if (-not $script:E2EEnabled) {
-        throw 'Connect-E2E called without the e2e gate enabled. Set WEBAPI_E2E=1, WEBAPI_CLIENT_ID and WEBAPI_CLIENT_SECRET.'
+        throw 'Connect-E2E called without the e2e gate enabled. Set WEBAPI_E2E=1, CPLUGIN_WEBAPI_CLIENT_ID and CPLUGIN_WEBAPI_CLIENT_SECRET.'
     }
 
-    $sec = ConvertTo-SecureString $env:WEBAPI_CLIENT_SECRET -AsPlainText -Force
+    $sec = ConvertTo-SecureString $script:E2EClientSecret -AsPlainText -Force
 
     if ($env:WEBAPI_BASE_URL -and $env:WEBAPI_AUTHORITY) {
         Connect-MyWebApi -BaseUrl $env:WEBAPI_BASE_URL -Authority $env:WEBAPI_AUTHORITY `
-            -ClientId $env:WEBAPI_CLIENT_ID -ClientSecret $sec
+            -ClientId $script:E2EClientId -ClientSecret $sec
     } else {
         $envName = if ($env:WEBAPI_ENV) { $env:WEBAPI_ENV } else { 'Staging' }
-        Connect-MyWebApi -Environment $envName -ClientId $env:WEBAPI_CLIENT_ID -ClientSecret $sec
+        Connect-MyWebApi -Environment $envName -ClientId $script:E2EClientId -ClientSecret $sec
     }
 }
 

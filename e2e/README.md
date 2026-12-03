@@ -13,8 +13,8 @@ Copy-Item .env.example .env   # gitignored — never commit this file
 # 2. Populate .env
 WEBAPI_E2E=1
 WEBAPI_ENV=Staging
-WEBAPI_CLIENT_ID=my-manager-client
-WEBAPI_CLIENT_SECRET=secret-here
+CPLUGIN_WEBAPI_CLIENT_ID=my-manager-client
+CPLUGIN_WEBAPI_CLIENT_SECRET=secret-here
 
 # 3. Load .env into the current session, then run
 Get-Content .env | Where-Object { $_ -match '=' -and $_ -notmatch '^#' } | ForEach-Object {
@@ -31,8 +31,8 @@ Invoke-Pester ./e2e -Output Detailed
 | Variable | Example | Description |
 |---|---|---|
 | `WEBAPI_E2E` | `1` | Opt-in flag — must be exactly `1` to enable the suite |
-| `WEBAPI_CLIENT_ID` | `my-client` | OAuth2 `client_id` |
-| `WEBAPI_CLIENT_SECRET` | `secret` | OAuth2 `client_secret` |
+| `CPLUGIN_WEBAPI_CLIENT_ID` | `my-client` | OAuth2 `client_id` |
+| `CPLUGIN_WEBAPI_CLIENT_SECRET` | `secret` | OAuth2 `client_secret` |
 
 ### Connection target — pick ONE
 

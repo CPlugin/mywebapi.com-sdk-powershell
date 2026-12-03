@@ -36,7 +36,7 @@ namespace MyWebApiUnderTest
         }
         public async System.Collections.Generic.IAsyncEnumerable<string> StreamAsync(string method, object[] args, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken ct)
         {
-            Invocations.Enqueue("stream:" + method);
+            Invocations.Enqueue("stream:" + method + "(" + string.Join(",", System.Linq.Enumerable.Select(args ?? new object[0], a => a == null ? "null" : a.ToString())) + ")");
             var channel = _streams.GetOrAdd(method, _ => System.Threading.Channels.Channel.CreateUnbounded<string>());
             await foreach (var item in channel.Reader.ReadAllAsync(ct)) yield return item;
         }
@@ -243,7 +243,7 @@ Describe 'Realtime sink streams' {
         $deadline = [DateTime]::UtcNow.AddSeconds(5)
         while (-not $t.Server.Link(1).HasStream('StreamTrades') -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 5 }
         $t.Server.Link(1).HasStream('StreamTrades') | Should -BeTrue
-        @($t.Server.Link(1).Invocations | Where-Object { $_ -eq 'stream:StreamTrades' }) | Should -HaveCount 1
+        @($t.Server.Link(1).Invocations | Where-Object { $_ -eq 'stream:StreamTrades()' }) | Should -HaveCount 1
 
         $t.Server.Link(1).PushStream('StreamTrades', '{"ticket":2}')
         $item = Read-Item -Sink $t.Sink
@@ -532,5 +532,118 @@ Describe 'v2 hub enums by name' {
         ($out | Where-Object Method -eq 'StreamMarginCallUpdates').Payload.levelType | Should -Be 'MarginCall'
         ($out | Where-Object Method -eq 'StreamMarginCallUpdates').Payload.controllingType | Should -Be 'Currency'
         $t.Sink.Dispose()
+    }
+}
+
+Describe 'MT4 push categories' {
+    BeforeEach {
+        $script:t = New-TestSink
+        $script:rt = [pscustomobject]@{ Sink = $script:t.Sink; Session = $null }
+    }
+    AfterEach { $script:t.Sink.Dispose() }
+
+    It 'subscribes the push categories, repeats them after a reconnect and stops repeating a removed one' {
+        Register-MT4Realtime -Connection $script:rt -Category AllTicks, MarginUpdates, OnlineUpdates, SymbolsPush
+        Register-MT4Realtime -Connection $script:rt -Category TicksOHLC -PeriodSeconds 10
+        @($script:t.Server.Link(0).Invocations) | Should -Be @(
+            'SubscribeToAllTicks()', 'SubscribeToMarginUpdates()', 'SubscribeToOnlineUpdates()', 'SubscribeToSymbols()', 'SubscribeToTicksOHLC(10)')
+        Unregister-MT4Realtime -Connection $script:rt -Category MarginUpdates, SymbolsPush
+        @($script:t.Server.Link(0).Invocations | Select-Object -Skip 5) | Should -Be @('UnsubscribeFromMarginUpdates()', 'UnsubscribeFromSymbols()')
+        $script:t.Server.Link(0).Drop($null)
+        Read-Until -Sink $script:t.Sink -Method 'Reconnected' | Out-Null
+        @($script:t.Server.Link(1).Invocations) | Should -Be @('SubscribeToAllTicks()', 'SubscribeToOnlineUpdates()', 'SubscribeToTicksOHLC(10)')
+    }
+
+    It 'defaults the candle period to 60 seconds, replaces it when registered again and rejects values the server rejects' {
+        Register-MT4Realtime -Connection $script:rt -Category TicksOHLC
+        Register-MT4Realtime -Connection $script:rt -Category TicksOHLC -PeriodSeconds 5
+        @($script:t.Server.Link(0).Invocations) | Should -Be @('SubscribeToTicksOHLC(60)', 'SubscribeToTicksOHLC(5)')
+        @($script:t.Sink.SubscriptionKeys) | Should -Be @('SubscribeToTicksOHLC|')
+        { Register-MT4Realtime -Connection $script:rt -Category TicksOHLC -PeriodSeconds 61 } | Should -Throw
+        { Register-MT4Realtime -Connection $script:rt -Category TicksOHLC -PeriodSeconds 0 } | Should -Throw
+    }
+
+    It 'keeps Symbols a stream and needs no symbol to remove a connection-wide subscription' {
+        Register-MT4Realtime -Connection $script:rt -Category Symbols
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        while (-not $script:t.Server.Link(0).HasStream('StreamSymbolUpdates') -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 5 }
+        $script:t.Server.Link(0).HasStream('StreamSymbolUpdates') | Should -BeTrue
+        $script:t.Sink.SubscriptionKeys | Should -HaveCount 0
+        { Unregister-MT4Realtime -Connection $script:rt } | Should -Throw '*-Symbol is required*'
+    }
+
+    It 'starts the all-ticks stream' {
+        Register-MT4Realtime -Connection $script:rt -Category AllTicksStream
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        while (-not $script:t.Server.Link(0).HasStream('StreamAllTicks') -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 5 }
+        $script:t.Server.Link(0).HasStream('StreamAllTicks') | Should -BeTrue
+    }
+
+    It 'registers a handler for every MT4 push event and delivers it under its own name' {
+        $handlers = InModuleScope MyWebApi { Get-MyWebApiRealtimeHandler -Hub mt4 }
+        foreach ($name in 'OnTicks', 'OnTicksOHLC', 'OnMarginUpdate', 'OnOnlineUpdate', 'OnSymbolUpdate') { $handlers | Should -Contain $name }
+        $t = New-TestSink -Handlers $handlers
+        $rt = [pscustomobject]@{ Sink = $t.Sink; Session = $null }
+        foreach ($method in $handlers) { $t.Server.Link(0).Push($method, '{"login":42}') }
+        @(Receive-MT4Realtime -Connection $rt -TimeoutSeconds 1 | ForEach-Object Method) | Should -Be $handlers
+        $t.Sink.Dispose()
+    }
+
+    It 'presents the enum fields of the new events by name' {
+        InModuleScope MyWebApi {
+            (ConvertTo-MyWebApiRealtimePayload -Method 'OnOnlineUpdate' -Json '{"type":1,"login":5}').type | Should -Be 'Delete'
+            $symbol = ConvertTo-MyWebApiRealtimePayload -Method 'OnSymbolUpdate' -Json '{"kind":2,"symbol":"EURUSD","tradeMode":2}'
+            $symbol.kind | Should -Be 'Deleted'
+            $symbol.tradeMode | Should -Be 'Full'
+            $margin = ConvertTo-MyWebApiRealtimePayload -Method 'OnMarginUpdate' -Json '{"margins":[{"login":1,"levelType":2,"controllingType":1},{"login":2,"levelType":"ok","controllingType":0}]}'
+            $margin.margins[0].levelType | Should -Be 'StopOut'
+            $margin.margins[0].controllingType | Should -Be 'Currency'
+            $margin.margins[1].levelType | Should -Be 'Ok'
+            (ConvertTo-MyWebApiRealtimePayload -Method 'OnMarginUpdate' -Json '{"margins":[]}').margins | Should -HaveCount 0
+        }
+    }
+}
+
+Describe 'hub arguments are always passed in full' {
+    # ASP.NET Core SignalR does not apply C# default values: every parameter of a hub method must be sent.
+    BeforeEach { $script:t = New-TestSink; $script:rt = [pscustomobject]@{ Sink = $script:t.Sink; Session = $null } }
+    AfterEach { $script:t.Sink.Dispose() }
+
+    It 'sends one null argument to StreamTicks for every symbol, and the symbol otherwise, on both hubs' {
+        foreach ($hub in 'MT4', 'MT5') {
+            $t = New-TestSink
+            $rt = [pscustomobject]@{ Sink = $t.Sink; Session = $null }
+            & "Register-${hub}Realtime" -Connection $rt -Category TicksStream -Symbol EURUSD, XAUUSD
+            & "Register-${hub}Realtime" -Connection $rt -Category TicksStream
+            $deadline = [DateTime]::UtcNow.AddSeconds(5)
+            while (@($t.Server.Link(0).Invocations | Where-Object { $_ -like 'stream:StreamTicks*' }).Count -lt 3 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 5 }
+            @($t.Server.Link(0).Invocations | Where-Object { $_ -like 'stream:StreamTicks*' } | Sort-Object) | Should -Be @('stream:StreamTicks(EURUSD)', 'stream:StreamTicks(null)', 'stream:StreamTicks(XAUUSD)')
+            $t.Sink.Dispose()
+        }
+    }
+
+    It 'sends no argument to the parameterless streams' {
+        Register-MT4Realtime -Connection $script:rt -Category AllTicksStream, Trades, Users, Symbols, MarginCall
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        while (@($script:t.Server.Link(0).Invocations | Where-Object { $_ -like 'stream:*' }).Count -lt 5 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 5 }
+        @($script:t.Server.Link(0).Invocations | Where-Object { $_ -like 'stream:*' } | Sort-Object) | Should -Be @(
+            'stream:StreamAllTicks()', 'stream:StreamMarginCallUpdates()', 'stream:StreamSymbolUpdates()', 'stream:StreamTrades()', 'stream:StreamUserUpdates()')
+    }
+
+    It 'sends the server defaults explicitly when a numeric option is not given' {
+        Register-MT4Realtime -Connection $script:rt -Category TicksBatch, TicksOHLC -Symbol EURUSD
+        Register-MT5Realtime -Connection $script:rt -Category TicksBatch -Symbol XAUUSD
+        @($script:t.Server.Link(0).Invocations) | Should -Be @('SubscribeToTicksBatch(EURUSD,200,200)', 'SubscribeToTicksOHLC(60)', 'SubscribeToTicksBatch(XAUUSD,200,200)')
+    }
+
+    It 'replays the full argument lists after a reconnect and reopens the streams with them' {
+        Register-MT4Realtime -Connection $script:rt -Category TicksBatch, TicksOHLC, TicksStream -Symbol EURUSD
+        $script:t.Server.Link(0).Drop($null)
+        Read-Until -Sink $script:t.Sink -Method 'Reconnected' | Out-Null
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        while (@($script:t.Server.Link(1).Invocations | Where-Object { $_ -like 'stream:*' }).Count -lt 1 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 5 }
+        @($script:t.Server.Link(1).Invocations) | Should -Contain 'SubscribeToTicksBatch(EURUSD,200,200)'
+        @($script:t.Server.Link(1).Invocations) | Should -Contain 'SubscribeToTicksOHLC(60)'
+        @($script:t.Server.Link(1).Invocations) | Should -Contain 'stream:StreamTicks(EURUSD)'
     }
 }

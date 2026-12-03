@@ -10,6 +10,7 @@ function Invoke-MyWebApiRealtimeRegistration {
         [string[]] $Symbol,
         [int] $IntervalMs = 200,
         [int] $MaxBatchSize = 200,
+        [int] $PeriodSeconds = 60,
         [int] $TimeoutSeconds
     )
     if ($Connection.Sink.HasFault) { throw "Realtime connection fault: $($Connection.Sink.Fault.Message)" }
@@ -22,7 +23,13 @@ function Invoke-MyWebApiRealtimeRegistration {
     foreach ($c in $Category) {
         $entry = $table[$c]
         if ($entry.Kind -eq 'Stream') {
-            $sink.StartStream($entry.Stream, [object[]]@())
+            if ($entry['Symbolic'] -and $Symbol) {
+                foreach ($s in $Symbol) { $sink.StartStream($entry.Stream, [object[]]@($s)) }
+            } elseif ($entry['Symbolic']) {
+                $sink.StartStream($entry.Stream, [object[]]@($null))
+            } else {
+                $sink.StartStream($entry.Stream, [object[]]@())
+            }
             continue
         }
         if ($entry.Kind -eq 'Symbol') {
@@ -37,7 +44,7 @@ function Invoke-MyWebApiRealtimeRegistration {
         foreach ($s in $targets) {
             $label = if ($null -ne $s) { " of '$s'" } else { '' }
             if ($Action -eq 'Register') {
-                $callArgs = if ($c -eq 'TicksBatch') { [object[]]@($s, $IntervalMs, $MaxBatchSize) } elseif ($null -ne $s) { [object[]]@($s) } else { [object[]]@() }
+                $callArgs = if ($c -eq 'TicksBatch') { [object[]]@($s, $IntervalMs, $MaxBatchSize) } elseif ($c -eq 'TicksOHLC') { [object[]]@($PeriodSeconds) } elseif ($null -ne $s) { [object[]]@($s) } else { [object[]]@() }
                 $key = '{0}|{1}' -f $entry.Subscribe, $s
                 $task = $sink.SubscribeAsync($key, $entry.Subscribe, $callArgs)
                 $failure = "Timed out registering $($entry.What)$label after $TimeoutSeconds second(s)."

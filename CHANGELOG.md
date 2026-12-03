@@ -2,6 +2,29 @@
 
 All notable changes to the `MyWebApi` PowerShell module. The module follows [semver](https://semver.org/); while it is at `0.x`, a minor release may contain breaking changes.
 
+## [0.8.0] - 2026-12-02
+
+Real-time parity with the v2 hubs. The REST surface is unchanged.
+
+### Added
+
+- `Register-MT4Realtime` categories: `AllTicks` (`OnTicks`, ticks of every symbol), `TicksOHLC` with `-PeriodSeconds` (1-60, default 60; `OnTicksOHLC` candles), `MarginUpdates` (`OnMarginUpdate`), `OnlineUpdates` (`OnOnlineUpdate`), `SymbolsPush` (`OnSymbolUpdate`, the push form of the changes `Symbols` streams), `TicksStream` and `AllTicksStream` (server streams of ticks). `Unregister-MT4Realtime -Category` removes `AllTicks`, `TicksOHLC`, `MarginUpdates`, `OnlineUpdates` and `SymbolsPush`; `-Symbol` is now required only for `Ticks` and `TicksBatch`.
+- `Register-MT5Realtime -Category TicksStream` (server stream of ticks, one symbol or all) next to the existing `MarginCall` stream.
+- All new subscriptions are repeated after a reconnect, and the new streams are re-opened, like the existing ones.
+- The enum fields of the new events are returned by name: `kind` and `tradeMode` of `OnSymbolUpdate`, `type` of `OnOnlineUpdate` (`Add`, `Delete`, `Update`, `ChangeGrp`), and `controllingType` and `levelType` of each record in `OnMarginUpdate.margins`.
+- Example `examples/04-mt5-deals-and-positions.ps1`: MT5 deals and positions as they happen, one line per event, stops cleanly on Ctrl-C.
+- README: a table of everything that can be streamed per platform.
+
+### Changed
+
+- `AllTicks` now exists on both hubs; on MT4 it delivers `OnTicks` batches, on MT5 `OnTick` per tick.
+- The examples read the credentials from `CPLUGIN_WEBAPI_CLIENT_ID` and `CPLUGIN_WEBAPI_CLIENT_SECRET` (the names used by the website and the guide); `.env.example` and the e2e harness follow, and the e2e harness still accepts the old `WEBAPI_CLIENT_ID` / `WEBAPI_CLIENT_SECRET`.
+
+### Fixed
+
+- Printing a session no longer shows its access token. `Connect-MyWebApi` returns the session, and a script that did not assign the result (the examples' own `Connect-FromEnv` among them) printed it to the console with `AccessToken` in plain text; so did printing a realtime connection, which carries the session. The default view of a session now lists `BaseUrl`, `Authority`, `ClientId`, `Scope`, `DefaultTradePlatform` and `ExpiresAt`, and inside another object it shows as `MyWebApi session (<BaseUrl>)`. The token is still available as `$session.AccessToken` and in `Format-List *`.
+- `Receive-MT4Realtime` help now describes `-TimeoutSeconds`, as `Receive-MT5Realtime` did: it is how long to wait for the next item, not a total duration, so the cmdlet keeps returning items while they arrive. `examples/02-realtime-ticks.ps1` said "Stream 10 seconds of ticks" and ran for as long as ticks kept coming; it now prints the next 20 ticks (`Select-Object -First 20`).
+
 ## [0.7.1]
 
 ### Changed

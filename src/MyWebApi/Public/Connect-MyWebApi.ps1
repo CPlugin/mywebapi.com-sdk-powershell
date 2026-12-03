@@ -59,6 +59,7 @@ function Connect-MyWebApi {
     # Validate before storing any mutable session state. Authority and API URLs are
     # deliberately separate so a token endpoint can never silently redirect credentials.
     $candidate = [pscustomobject]@{
+        PSTypeName           = 'MyWebApi.Session'
         BaseUrl              = $resolvedBase.TrimEnd('/')
         Authority            = if ($resolvedAuthority) { $resolvedAuthority.TrimEnd('/') } else { $null }
         ClientId             = $ClientId

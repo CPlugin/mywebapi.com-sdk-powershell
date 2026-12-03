@@ -2,8 +2,8 @@
 #
 # Tests the full lifecycle: OAuth token -> WebSocket handshake -> server push.
 #
-# ! GATED — every test skips unless WEBAPI_E2E=1 AND WEBAPI_CLIENT_ID/
-#   WEBAPI_CLIENT_SECRET are set (see e2e/_Setup.ps1 for the full env-var list).
+# ! GATED — every test skips unless WEBAPI_E2E=1 AND CPLUGIN_WEBAPI_CLIENT_ID/
+#   CPLUGIN_WEBAPI_CLIENT_SECRET are set (see e2e/_Setup.ps1 for the full env-var list).
 #   $script:E2EEnabled must be computed at dot-source time (DISCOVERY phase) so
 #   `Describe -Skip:(...)` binds correctly — do not move this below the Describe.
 #

@@ -121,8 +121,8 @@ Import-Module MyWebApi
 
 # Connect once — the token is acquired and refreshed automatically. Keep the returned
 # session when using more than one API target; every cmdlet accepts -Connection.
-$secret = ConvertTo-SecureString $env:WEBAPI_CLIENT_SECRET -AsPlainText -Force
-$session = Connect-MyWebApi -Environment Staging -ClientId $env:WEBAPI_CLIENT_ID -ClientSecret $secret
+$secret = ConvertTo-SecureString $env:CPLUGIN_WEBAPI_CLIENT_SECRET -AsPlainText -Force
+$session = Connect-MyWebApi -Environment Staging -ClientId $env:CPLUGIN_WEBAPI_CLIENT_ID -ClientSecret $secret
 
 # Discover the trade platform id(s) your credentials can access.
 $tp = (Get-MyWebApiTradePlatform -Connection $session)[0].id
@@ -196,7 +196,7 @@ Real-time hub calls addressed to a trading platform (and the v2 hub connect) are
 ```powershell
 $rt = Connect-MT4Realtime -Session $session -TradePlatform $tp
 
-# Ticks use subscribe + callback (needs a symbol); everything else is a server stream.
+# Ticks use subscribe + callback (needs a symbol); trades, users, symbols and margin calls are server streams.
 Register-MT4Realtime -Connection $rt -Category Ticks -Symbol EURUSD
 Register-MT4Realtime -Connection $rt -Category Trades, Users, Symbols, MarginCall
 
@@ -207,6 +207,8 @@ Receive-MT4Realtime -Connection $rt -TimeoutSeconds 30 |
 Unregister-MT4Realtime -Connection $rt -Symbol EURUSD
 Disconnect-MT4Realtime -Connection $rt
 ```
+
+`Receive-*Realtime` keeps returning items while they arrive and returns once none has arrived for `-TimeoutSeconds` (or the connection ends); it is a wait for the next item, not a total duration. To stop earlier, end the pipeline with `Select-Object -First <n>` or press Ctrl+C.
 
 MT5 exposes the same shape via `Connect-MT5Realtime` / `Register-MT5Realtime` / `Receive-MT5Realtime` / `Unregister-MT5Realtime` / `Disconnect-MT5Realtime`; `Register-MT5Realtime -Category Ticks -Symbol EURUSD` starts the MT5 tick feed.
 
@@ -226,7 +228,32 @@ Disconnect-MT5Realtime -Connection $rt
 
 While a symbol is subscribed to batches its per-tick `OnTick` events are not delivered; the two subscriptions are separate, so both can exist for one symbol. `Unregister-*Realtime -Category Ticks` (default) or `TicksBatch` stops one of them and keeps the connection open.
 
+### What you can stream
+
+| Platform | `-Category` | Delivers (`Method`) | Needs |
+|---|---|---|---|
+| MT4 | `Ticks` | `OnTick` per tick | `-Symbol` |
+| MT4 | `TicksBatch` | `OnTicksBatch` per symbol | `-Symbol`, `-IntervalMs`, `-MaxBatchSize` |
+| MT4 | `AllTicks` | `OnTicks`, batched ticks of every symbol | |
+| MT4 | `TicksOHLC` | `OnTicksOHLC`, candles of every symbol that ticked | `-PeriodSeconds` (1-60, default 60) |
+| MT4 | `MarginUpdates` | `OnMarginUpdate`, margin of accounts | |
+| MT4 | `OnlineUpdates` | `OnOnlineUpdate`, an account went online or offline | |
+| MT4 | `SymbolsPush` | `OnSymbolUpdate`, a symbol was added, changed or removed | |
+| MT4 | `TicksStream` | `StreamTicks` stream items | `-Symbol` (optional: every symbol) |
+| MT4 | `AllTicksStream` | `StreamAllTicks` stream items | |
+| MT4 | `Trades`, `Users`, `Symbols`, `MarginCall` | `StreamTrades`, `StreamUserUpdates`, `StreamSymbolUpdates`, `StreamMarginCallUpdates` | |
+| MT5 | `Ticks` | `OnTick` per tick | `-Symbol` |
+| MT5 | `TicksBatch` | `OnTicksBatch` per symbol | `-Symbol`, `-IntervalMs`, `-MaxBatchSize` |
+| MT5 | `AllTicks` | `OnTick` for every symbol | |
+| MT5 | `TicksStream` | `StreamTicks` stream items | `-Symbol` (optional: every symbol) |
+| MT5 | `MarginCall` | `StreamMarginCallUpdates` stream items | |
+| MT5 | `Users`, `Deals`, `Orders`, `Positions`, `Symbols` | `OnUser`, `OnDeal`, `OnOrder`, `OnPosition`, `OnSymbol` (and their `Clean` and `Sync` companions) | |
+
+`Unregister-*Realtime` stops the callback subscriptions (the table rows that name a `Method` starting with `On`); a stream runs until the connection is closed. On MT4 `Symbols` is the stream of symbol changes and `SymbolsPush` the push subscription of the same changes.
+
 ### Reconnect, resubscribe and gaps
+
+The SDK reconnects, re-subscribes and resumes; the server does not replay events from the outage, so re-read the current state over REST after `Reconnected`.
 
 A lost connection is re-opened automatically (after 0 s, 2 s, 10 s, 30 s, then every 30 s until `Disconnect-*Realtime`), each time with a fresh access token. The subscriptions you made with `Register-*Realtime` are repeated on the new connection and the server streams are re-opened, so `Receive-*Realtime` keeps returning events without any action from you. Pass `-NoReconnect` to `Connect-*Realtime` to turn this off.
 
@@ -271,8 +298,9 @@ Runnable scripts live in [`examples/`](examples/):
 - `01-connect-and-read.ps1` — connect, discover a platform, read (cached / live / paged)
 - `02-realtime-ticks.ps1` — stream live ticks
 - `03-trading-terminal.ps1` — live prices + open/close an order (dry-run by default; `-Live` places real orders)
+- `04-mt5-deals-and-positions.ps1` — MT5 deals and positions as they happen, until Ctrl-C
 
-Copy `.env.example`, fill in your `WEBAPI_CLIENT_ID` / `WEBAPI_CLIENT_SECRET`, and run any example.
+Copy `.env.example`, fill in your `CPLUGIN_WEBAPI_CLIENT_ID` / `CPLUGIN_WEBAPI_CLIENT_SECRET`, and run any example.
 
 ## Development (from source)
 

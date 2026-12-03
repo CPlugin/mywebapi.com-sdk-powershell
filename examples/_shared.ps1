@@ -1,13 +1,13 @@
 # Shared helper for examples: connect using env vars and resolve a trade platform.
-# Env: WEBAPI_ENV (Staging|Production, default Staging), WEBAPI_CLIENT_ID,
-#      WEBAPI_CLIENT_SECRET, WEBAPI_TRADE_PLATFORM (optional).
+# Env: WEBAPI_ENV (Staging|Production, default Staging), CPLUGIN_WEBAPI_CLIENT_ID,
+#      CPLUGIN_WEBAPI_CLIENT_SECRET, WEBAPI_TRADE_PLATFORM (optional).
 function Connect-FromEnv {
-    if (-not $env:WEBAPI_CLIENT_ID -or -not $env:WEBAPI_CLIENT_SECRET) {
-        throw 'Set WEBAPI_CLIENT_ID and WEBAPI_CLIENT_SECRET (create keys in the Toolbox).'
+    if (-not $env:CPLUGIN_WEBAPI_CLIENT_ID -or -not $env:CPLUGIN_WEBAPI_CLIENT_SECRET) {
+        throw 'Set CPLUGIN_WEBAPI_CLIENT_ID and CPLUGIN_WEBAPI_CLIENT_SECRET (create keys in the Toolbox).'
     }
     $envName = if ($env:WEBAPI_ENV) { $env:WEBAPI_ENV } else { 'Staging' }
-    $secret = ConvertTo-SecureString $env:WEBAPI_CLIENT_SECRET -AsPlainText -Force
-    Connect-MyWebApi -Environment $envName -ClientId $env:WEBAPI_CLIENT_ID -ClientSecret $secret
+    $secret = ConvertTo-SecureString $env:CPLUGIN_WEBAPI_CLIENT_SECRET -AsPlainText -Force
+    Connect-MyWebApi -Environment $envName -ClientId $env:CPLUGIN_WEBAPI_CLIENT_ID -ClientSecret $secret
 }
 
 function Resolve-TradePlatform {

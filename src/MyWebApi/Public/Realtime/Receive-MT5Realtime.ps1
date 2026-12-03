@@ -26,6 +26,7 @@ function Receive-MT5Realtime {
         Connection object returned by Connect-MT5Realtime.
     .PARAMETER TimeoutSeconds
         How long to wait for the next payload before the cmdlet returns, in seconds (1-3600).
+        It is not a total duration: while payloads keep arriving the cmdlet keeps returning them.
     .EXAMPLE
         Receive-MT5Realtime -Connection $rt -TimeoutSeconds 10 |
             Where-Object Method -eq 'OnTick' |

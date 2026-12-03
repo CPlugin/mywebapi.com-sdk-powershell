@@ -21,7 +21,7 @@
 #   pwsh examples/03-trading-terminal.ps1 -Live
 #
 # Required env vars (see .env.example / examples/README.md):
-#   WEBAPI_CLIENT_ID, WEBAPI_CLIENT_SECRET  — OAuth2 client-credentials
+#   CPLUGIN_WEBAPI_CLIENT_ID, CPLUGIN_WEBAPI_CLIENT_SECRET  — OAuth2 client-credentials
 #   WEBAPI_ENV                              — 'Staging' (default) or 'Production'
 #
 # Optional:
