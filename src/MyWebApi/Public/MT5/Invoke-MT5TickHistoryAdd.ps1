@@ -3,7 +3,7 @@ function Invoke-MT5TickHistoryAdd {
     .SYNOPSIS
         Add ticks into the stored tick history
     .PARAMETER Body
-        Ticks to add.
+        Ticks to add; each must carry its quote time and positive bid and ask prices.
         Pass any value that ConvertTo-Json can serialize (a hashtable or [pscustomobject] for an object).
     .PARAMETER RequestTimeout
         How long the server waits for the trading platform, in seconds (1-300).

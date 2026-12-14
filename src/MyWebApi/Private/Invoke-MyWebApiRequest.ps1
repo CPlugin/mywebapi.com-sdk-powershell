@@ -32,6 +32,18 @@ function Get-MyWebApiErrorGuidance {
             }
             return 'The operation did not finish in time and may still be applied by the trading platform. Do not repeat it blindly: check the result first. Pass -IdempotencyKey on writes so that a repeat returns the original result instead of executing twice.'
         }
+        'Validation' {
+            return 'The server rejected the request before doing anything. Correct the request and send it again.'
+        }
+        'Forbidden' {
+            return 'The credential does not have the right this operation needs. Nothing was changed.'
+        }
+        'NotFound' {
+            return 'The object named by the request does not exist or is not visible to this credential. Nothing was changed.'
+        }
+        'Internal' {
+            return 'The server failed while handling the request. A read is safe to repeat later; for a change, check its result before repeating it.'
+        }
     }
     return $null
 }
@@ -57,6 +69,9 @@ function ConvertTo-MyWebApiErrorRecord {
         'Timeout'        { [System.Management.Automation.ErrorCategory]::OperationTimeout }
         'OutcomeUnknown' { [System.Management.Automation.ErrorCategory]::OperationTimeout }
         'Busy'           { [System.Management.Automation.ErrorCategory]::ResourceBusy }
+        'Validation'     { [System.Management.Automation.ErrorCategory]::InvalidArgument }
+        'Forbidden'      { [System.Management.Automation.ErrorCategory]::PermissionDenied }
+        'NotFound'       { [System.Management.Automation.ErrorCategory]::ObjectNotFound }
         default {
             if ($Details['Source'] -eq 'client') { [System.Management.Automation.ErrorCategory]::OperationTimeout }
             else { [System.Management.Automation.ErrorCategory]::InvalidOperation }
@@ -68,6 +83,111 @@ function ConvertTo-MyWebApiErrorRecord {
         $record.ErrorDetails.RecommendedAction = $guidance
     }
     return $record
+}
+
+function Read-MyWebApiErrorBody {
+    # Parses an error body without ever throwing: a proxy or a host may answer HTML or an empty body.
+    [CmdletBinding()]
+    [OutputType([object])]
+    param([AllowNull()][string] $Raw)
+    if ([string]::IsNullOrWhiteSpace($Raw)) { return $null }
+    try { return ($Raw | ConvertFrom-Json -Depth 20) } catch { return $null }
+}
+
+function Get-MyWebApiProblemErrorsText {
+    # Flattens ASP.NET ProblemDetails "errors" ({ field: [messages] }) into one readable line.
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([AllowNull()][object] $Errors)
+    if ($null -eq $Errors) { return $null }
+    $parts = [System.Collections.Generic.List[string]]::new()
+    foreach ($property in $Errors.PSObject.Properties) {
+        foreach ($message in @($property.Value)) {
+            if ($null -ne $message -and "$message") { $parts.Add(("{0}: {1}" -f $property.Name, $message)) }
+        }
+    }
+    if ($parts.Count -eq 0) { return $null }
+    return ($parts -join '; ')
+}
+
+function Resolve-MyWebApiHttpErrorDetails {
+    # Maps a non-2xx answer to the SDK error taxonomy while keeping the server's own body:
+    # 400/422 -> Validation, 401/403 -> Forbidden, 404 -> NotFound, anything else -> Internal.
+    # A v2 envelope (error + meta) keeps its code, message and activityId; ASP.NET ProblemDetails
+    # keeps title, detail, traceId and field errors. The parsed body travels in TargetObject.
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)][int] $StatusCode,
+        [AllowNull()][string] $ResponseBody,
+        [AllowNull()][object] $ResponseHeaders,
+        [Parameter(Mandatory)][string] $Method,
+        [Parameter(Mandatory)][string] $Path,
+        [AllowNull()][object] $IdempotencyKey,
+        [AllowNull()][object] $RequestTimeout,
+        [Parameter(Mandatory)][int] $HttpTimeoutSeconds
+    )
+    $code = switch ($StatusCode) {
+        400 { 'Validation' }
+        422 { 'Validation' }
+        401 { 'Forbidden' }
+        403 { 'Forbidden' }
+        404 { 'NotFound' }
+        default { 'Internal' }
+    }
+
+    $parsedBody      = Read-MyWebApiErrorBody -Raw $ResponseBody
+    $errorEnvelope   = Get-MyWebApiContextProperty -Context $parsedBody -Name 'error'
+    $metaEnvelope    = Get-MyWebApiContextProperty -Context $parsedBody -Name 'meta'
+    $problemErrors   = Get-MyWebApiContextProperty -Context $parsedBody -Name 'errors'
+    $validationText  = Get-MyWebApiProblemErrorsText -Errors $problemErrors
+    $serverCode      = Get-MyWebApiContextProperty -Context $errorEnvelope -Name 'code'
+    $managerCode     = Get-MyWebApiContextProperty -Context $errorEnvelope -Name 'managerCode'
+    $activityId      = Get-MyWebApiContextProperty -Context $metaEnvelope -Name 'activityId'
+    if (-not $activityId) { $activityId = Get-MyWebApiContextProperty -Context $parsedBody -Name 'traceId' }
+
+    $message = Get-MyWebApiContextProperty -Context $errorEnvelope -Name 'message'
+    if (-not $message) { $message = Get-MyWebApiContextProperty -Context $parsedBody -Name 'detail' }
+    if (-not $message) { $message = Get-MyWebApiContextProperty -Context $parsedBody -Name 'title' }
+    if (-not $message) { $message = "HTTP $StatusCode" }
+    if ($validationText) { $message = "$message $validationText" }
+
+    $outcome = Get-MyWebApiContextProperty -Context $ResponseHeaders -Name 'X-Request-Outcome'
+    $applied = Get-MyWebApiContextProperty -Context $ResponseHeaders -Name 'X-Request-Timeout-Applied'
+    $isProblemDetails = $null -ne $parsedBody -and -not $errorEnvelope -and (
+        $null -ne $validationText -or
+        $null -ne (Get-MyWebApiContextProperty -Context $parsedBody -Name 'title') -or
+        $null -ne (Get-MyWebApiContextProperty -Context $parsedBody -Name 'detail') -or
+        $null -ne (Get-MyWebApiContextProperty -Context $parsedBody -Name 'traceId'))
+
+    $suffix = "code=$code; httpStatus=$StatusCode; activityId=$activityId"
+    if ($serverCode) { $suffix += "; serverCode=$serverCode" }
+    if ($managerCode) { $suffix += "; managerCode=$managerCode" }
+    if ($outcome) { $suffix += "; outcome=$outcome" }
+    if ($applied) { $suffix += "; requestTimeoutApplied=$applied" }
+
+    $details = @{
+        Code                  = $code
+        Source                = 'server'
+        Outcome               = $outcome
+        HttpStatus            = $StatusCode
+        Retryable             = ($StatusCode -in @(408, 425, 429, 500, 502, 503, 504))
+        Method                = $Method.ToUpperInvariant()
+        Path                  = $Path
+        IdempotencyKey        = $IdempotencyKey
+        RequestTimeout        = $RequestTimeout
+        HttpTimeoutSeconds    = $HttpTimeoutSeconds
+        ActivityId            = $activityId
+        ManagerCode           = $managerCode
+        ServerCode            = $serverCode
+        RequestTimeoutApplied = $applied
+        ValidationErrors      = $validationText
+        ProblemDetails        = if ($isProblemDetails) { $parsedBody } else { $null }
+        ServerEnvelope        = if ($errorEnvelope) { $parsedBody } else { $null }
+        ResponseBodyText      = if ($null -eq $parsedBody -and -not [string]::IsNullOrWhiteSpace($ResponseBody)) { $ResponseBody.Substring(0, [Math]::Min(2000, $ResponseBody.Length)) } else { $null }
+        Guidance              = Get-MyWebApiErrorGuidance -Code $code -Outcome $outcome -IdempotencyKey $IdempotencyKey
+    }
+    return [pscustomobject]@{ Message = "$message ($suffix)."; Details = $details }
 }
 
 function Invoke-MyWebApiRequest {
@@ -209,6 +329,20 @@ function Invoke-MyWebApiRequest {
                         }
                         $PSCmdlet.ThrowTerminatingError((ConvertTo-MyWebApiErrorRecord -ErrorId 'MyWebApiHttpTimeout' `
                             -Message ("No HTTP response within {0} s." -f $httpTimeout) -Details $details -InnerException $_.Exception))
+                    }
+                    # * A non-2xx answer from the API host (including the framework's ProblemDetails
+                    #   for a malformed request) is part of the same public error contract as the v2
+                    #   envelope: map it by HTTP status and keep the server's own body and trace id.
+                    if ($null -ne $statusCode) {
+                        $responseBody = $null
+                        if ($_.Exception.Data -and $_.Exception.Data.Contains('ResponseBody')) {
+                            $responseBody = [string]$_.Exception.Data['ResponseBody']
+                        }
+                        $mapped = Resolve-MyWebApiHttpErrorDetails -StatusCode $statusCode -ResponseBody $responseBody `
+                            -ResponseHeaders $responseHeaders -Method $Method -Path $Path `
+                            -IdempotencyKey $IdempotencyKey -RequestTimeout $requestedTimeout -HttpTimeoutSeconds $httpTimeout
+                        $PSCmdlet.ThrowTerminatingError((ConvertTo-MyWebApiErrorRecord -ErrorId "MyWebApiError,$($mapped.Details.Code)" `
+                            -Message $mapped.Message -Details $mapped.Details -InnerException $_.Exception))
                     }
                     throw
                 }

@@ -12,7 +12,7 @@ function Get-MT4SymbolInfoGet {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
-        [Parameter()][string] $Symbol,
+        [Parameter(Mandatory)][string] $Symbol,
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,
         [Parameter()][string] $IdempotencyKey,

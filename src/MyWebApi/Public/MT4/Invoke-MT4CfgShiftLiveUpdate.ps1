@@ -15,7 +15,7 @@ function Invoke-MT4CfgShiftLiveUpdate {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
-        [Parameter(Mandatory)][string] $Pos,
+        [Parameter(Mandatory)][string] $Company,
         [Parameter()][int] $Shift,
         [Parameter()][object] $Body,
         [Parameter()][Nullable[guid]] $CacheId,
@@ -25,8 +25,9 @@ function Invoke-MT4CfgShiftLiveUpdate {
     )
     if (-not $PSCmdlet.ShouldProcess('MT4/CfgShiftLiveUpdate')) { return }
     $q = @{}
+    if ($PSBoundParameters.ContainsKey('Company')) { $q['company'] = $Company }
     if ($PSBoundParameters.ContainsKey('Shift')) { $q['shift'] = $Shift }
-    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT4/{tradePlatform}/CfgShiftLiveUpdate/$([uri]::EscapeDataString([string]$Pos))"; TradePlatform = $TradePlatform; Query = $q; Body = $Body; DefaultRequestTimeout = 15 }
+    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT4/{tradePlatform}/CfgShiftLiveUpdate"; TradePlatform = $TradePlatform; Query = $q; Body = $Body; DefaultRequestTimeout = 15 }
     if ($PSBoundParameters.ContainsKey('CacheId')) { $reqArgs.CacheId = $CacheId }
     if ($PSBoundParameters.ContainsKey('CacheTimeout')) { $reqArgs.CacheTimeout = $CacheTimeout }
     if ($PSBoundParameters.ContainsKey('IdempotencyKey')) { $reqArgs.IdempotencyKey = $IdempotencyKey }

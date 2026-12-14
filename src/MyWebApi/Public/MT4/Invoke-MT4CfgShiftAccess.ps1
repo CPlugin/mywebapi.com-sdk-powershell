@@ -15,7 +15,9 @@ function Invoke-MT4CfgShiftAccess {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
-        [Parameter(Mandatory)][string] $Pos,
+        [Parameter()][long] $IpFrom,
+        [Parameter()][long] $IpTo,
+        [Parameter()][int] $Action,
         [Parameter()][int] $Shift,
         [Parameter()][object] $Body,
         [Parameter()][Nullable[guid]] $CacheId,
@@ -25,8 +27,11 @@ function Invoke-MT4CfgShiftAccess {
     )
     if (-not $PSCmdlet.ShouldProcess('MT4/CfgShiftAccess')) { return }
     $q = @{}
+    if ($PSBoundParameters.ContainsKey('IpFrom')) { $q['ipFrom'] = $IpFrom }
+    if ($PSBoundParameters.ContainsKey('IpTo')) { $q['ipTo'] = $IpTo }
+    if ($PSBoundParameters.ContainsKey('Action')) { $q['action'] = $Action }
     if ($PSBoundParameters.ContainsKey('Shift')) { $q['shift'] = $Shift }
-    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT4/{tradePlatform}/CfgShiftAccess/$([uri]::EscapeDataString([string]$Pos))"; TradePlatform = $TradePlatform; Query = $q; Body = $Body; DefaultRequestTimeout = 15 }
+    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT4/{tradePlatform}/CfgShiftAccess"; TradePlatform = $TradePlatform; Query = $q; Body = $Body; DefaultRequestTimeout = 15 }
     if ($PSBoundParameters.ContainsKey('CacheId')) { $reqArgs.CacheId = $CacheId }
     if ($PSBoundParameters.ContainsKey('CacheTimeout')) { $reqArgs.CacheTimeout = $CacheTimeout }
     if ($PSBoundParameters.ContainsKey('IdempotencyKey')) { $reqArgs.IdempotencyKey = $IdempotencyKey }

@@ -2,8 +2,17 @@ Describe 'Generated cmdlets' {
     BeforeAll {
         $pub = "$PSScriptRoot/../src/MyWebApi/Public"
     }
-    It 'emits 456 cmdlet files' {
-        (Get-ChildItem "$pub/MT4","$pub/MT5" -Filter *.ps1 -Recurse).Count | Should -Be 456
+    It 'emits one cmdlet for every mappable operation in the specification' {
+        $spec = Get-Content "$PSScriptRoot/../spec/v2.json" -Raw | ConvertFrom-Json -AsHashtable
+        $mappedMethods = 'get', 'post', 'put', 'patch', 'delete'
+        $operations = 0
+        foreach ($pathItem in $spec.paths.Values) {
+            foreach ($method in $pathItem.Keys) {
+                if ($method -in $mappedMethods) { $operations++ }
+            }
+        }
+        $operations | Should -BeGreaterThan 0
+        @(Get-ChildItem "$pub/MT4","$pub/MT5" -Filter *.ps1 -Recurse).Count | Should -Be $operations
     }
     It 'emits the MT5 history cmdlets' {
         Test-Path "$pub/MT5/Get-MT5ChartRequest.ps1" | Should -BeTrue
@@ -64,5 +73,85 @@ Describe 'Generated cmdlets' {
             Where-Object { (Get-Content $_.FullName -Raw) -match '\(history or report\)' } | Select-Object -First 1
         $reportPost | Should -Not -BeNullOrEmpty
         Get-Content $reportPost.FullName -Raw | Should -Match 'error code is Timeout'
+    }
+    It 'removes the selected-record shift cmdlet and its export' {
+        Test-Path "$pub/MT5/Invoke-MT5SelectedShift.ps1" | Should -BeFalse
+        Get-Content "$PSScriptRoot/../src/MyWebApi/generated-exports.psd1" -Raw |
+            Should -Not -Match 'Invoke-MT5SelectedShift'
+        Get-Content "$PSScriptRoot/../src/MyWebApi/MyWebApi.psd1" -Raw |
+            Should -Not -Match "'Invoke-MT5SelectedShift'"
+    }
+    It 'identifies a configuration row by its fields instead of a position' {
+        $delete = Get-Content "$pub/MT4/Invoke-MT4CfgDeleteSymbol.ps1" -Raw
+        $delete | Should -Match '\[string\] \$Symbol\b'
+        $delete | Should -Not -Match '\$Pos\b'
+        $shift = Get-Content "$pub/MT4/Invoke-MT4CfgShiftAccess.ps1" -Raw
+        $shift | Should -Match '\[long\] \$IpFrom\b'
+        $shift | Should -Match '\[int\] \$Shift\b'
+        $shift | Should -Not -Match '/\{pos\}|\$Pos\b'
+    }
+    It 'requires confirm=true on every selected-symbol delete' {
+        foreach ($name in 'Invoke-MT5SelectedDelete', 'Invoke-MT5SelectedDeleteAll', 'Invoke-MT5SelectedDeleteBatch') {
+            $content = Get-Content "$pub/MT5/$name.ps1" -Raw
+            $content | Should -Match '\[switch\] \$ConfirmQuery\b'
+            $content | Should -Match '\$q\[''confirm''] = ''true'''
+        }
+    }
+    It 'passes the documented 30 s default of an MT5 order read' {
+        Get-Content "$pub/MT5/Get-MT5OrderGetByLogins.ps1" -Raw | Should -Match 'DefaultRequestTimeout = 30\b'
+    }
+    It 'makes a query parameter the specification marks required a Mandatory parameter' {
+        Get-Content "$pub/MT4/Get-MT4TradesGetBySymbol.ps1" -Raw |
+            Should -Match '\[Parameter\(Mandatory\)\]\[string\] \$Symbol\b'
+        Get-Content "$pub/MT4/Invoke-MT4CfgDeleteSymbol.ps1" -Raw |
+            Should -Match '\[Parameter\(Mandatory\)\]\[string\] \$Symbol\b'
+        Get-Content "$pub/MT4/Get-MT4DailyReportsRequest.ps1" -Raw |
+            Should -Match '\[Parameter\(Mandatory\)\]\[int\[\]\] \$Logins\b'
+        Get-Content "$pub/MT5/Get-MT5TicksHistory.ps1" -Raw |
+            Should -Match '\[Parameter\(Mandatory\)\]\[string\] \$From\b'
+        # A query parameter the specification leaves optional stays optional.
+        Get-Content "$pub/MT5/Get-MT5TicksHistory.ps1" -Raw |
+            Should -Match '\[Parameter\(\)\]\[string\] \$To\b'
+    }
+    It 'emits exactly the Mandatory parameters the specification requires' {
+        # * A generated Mandatory parameter is one of: a path parameter other than the optional
+        #   -TradePlatform, a query parameter the operation marks required, or a required body.
+        #   The totals must match exactly, so a required query parameter cannot silently stay
+        #   optional and an optional one cannot become Mandatory.
+        $spec = Get-Content "$PSScriptRoot/../spec/v2.json" -Raw | ConvertFrom-Json -AsHashtable
+        $mappedMethods = 'get', 'post', 'put', 'patch', 'delete'
+        $expected = 0
+        $queryRequired = 0
+        foreach ($entry in $spec.paths.GetEnumerator()) {
+            $methods = @($entry.Value.Keys | Where-Object { $_ -in $mappedMethods })
+            if ($methods.Count -eq 0) { continue }
+            $pathParams = @([regex]::Matches($entry.Key, '\{([^}]*)\}') |
+                ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne 'tradePlatform' }).Count
+            $expected += $pathParams * $methods.Count
+            foreach ($method in $methods) {
+                $operation = $entry.Value[$method]
+                foreach ($parameter in @($operation.parameters)) {
+                    if ($parameter -and $parameter.in -eq 'query' -and $parameter.required -eq $true) {
+                        $queryRequired++
+                        $expected++
+                    }
+                }
+                if ($operation.requestBody.required -eq $true) { $expected++ }
+            }
+        }
+        $queryRequired | Should -BeGreaterThan 0
+        $emitted = (Get-ChildItem "$pub/MT4","$pub/MT5" -Filter *.ps1 -Recurse |
+            ForEach-Object { (Get-Content $_.FullName -Raw) } |
+            Select-String -Pattern '\[Parameter\(Mandatory\)\]' -AllMatches |
+            ForEach-Object { $_.Matches.Count } |
+            Measure-Object -Sum).Sum
+        $emitted | Should -Be $expected
+    }
+    It 'keeps the MT5 color fields as 64-bit integers' {
+        $spec = Get-Content "$PSScriptRoot/../spec/v2.json" -Raw | ConvertFrom-Json -AsHashtable
+        foreach ($schema in 'MT5Symbol', 'MT5User', 'MT5UserAddRequest', 'MT5UserUpdate') {
+            $spec.components.schemas[$schema].properties.color.format | Should -Be 'int64'
+        }
+        $spec.components.schemas.MT5Symbol.properties.colorBackground.format | Should -Be 'int64'
     }
 }

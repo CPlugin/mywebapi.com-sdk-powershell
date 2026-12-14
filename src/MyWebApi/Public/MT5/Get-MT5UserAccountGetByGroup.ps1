@@ -1,7 +1,7 @@
 function Get-MT5UserAccountGetByGroup {
     <#
     .SYNOPSIS
-        Read the trading state of a group of accounts from the pump cache
+        Read the trading state of a group of accounts from the cached copy
     .PARAMETER RequestTimeout
         How long the server waits for the trading platform, in seconds (1-300).
         Default for this operation: 30 s (history or report).

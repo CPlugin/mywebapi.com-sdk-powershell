@@ -4,7 +4,7 @@ function Get-MT5PositionRequestByLoginsSymbol {
         Open positions of several accounts by symbol, read from the server
     .PARAMETER RequestTimeout
         How long the server waits for the trading platform, in seconds (1-300).
-        Default for this operation: 10 s (read).
+        Default for this operation: 30 s (history or report).
         Overrides the session default set with Connect-MyWebApi -RequestTimeout.
         When the platform does not answer in time the error code is Timeout: nothing was changed and the request is safe to repeat.
     #>
@@ -21,7 +21,7 @@ function Get-MT5PositionRequestByLoginsSymbol {
     )
     $q = @{}
     if ($PSBoundParameters.ContainsKey('Logins')) { $q['logins'] = $Logins }
-    $reqArgs = @{ Method = 'Get'; Path = "/api/v2/MT5/{tradePlatform}/PositionRequestByLoginsSymbol/$([uri]::EscapeDataString([string]$Symbol))"; TradePlatform = $TradePlatform; Query = $q; DefaultRequestTimeout = 10 }
+    $reqArgs = @{ Method = 'Get'; Path = "/api/v2/MT5/{tradePlatform}/PositionRequestByLoginsSymbol/$([uri]::EscapeDataString([string]$Symbol))"; TradePlatform = $TradePlatform; Query = $q; DefaultRequestTimeout = 30 }
     if ($PSBoundParameters.ContainsKey('CacheId')) { $reqArgs.CacheId = $CacheId }
     if ($PSBoundParameters.ContainsKey('CacheTimeout')) { $reqArgs.CacheTimeout = $CacheTimeout }
     if ($PSBoundParameters.ContainsKey('IdempotencyKey')) { $reqArgs.IdempotencyKey = $IdempotencyKey }

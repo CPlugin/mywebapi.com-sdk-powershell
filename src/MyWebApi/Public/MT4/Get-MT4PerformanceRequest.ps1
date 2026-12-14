@@ -12,7 +12,7 @@ function Get-MT4PerformanceRequest {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
-        [Parameter()][string] $From,
+        [Parameter(Mandatory)][string] $From,
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,
         [Parameter()][string] $IdempotencyKey,

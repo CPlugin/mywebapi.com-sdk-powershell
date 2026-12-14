@@ -13,7 +13,7 @@ function Get-MT5TickHistoryRequestRaw {
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
         [Parameter(Mandatory)][string] $Symbol,
-        [Parameter()][string] $From,
+        [Parameter(Mandatory)][string] $From,
         [Parameter()][string] $To,
         [Parameter()][int] $Limit,
         [Parameter()][Nullable[guid]] $CacheId,

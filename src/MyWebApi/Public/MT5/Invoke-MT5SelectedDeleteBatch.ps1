@@ -15,6 +15,7 @@ function Invoke-MT5SelectedDeleteBatch {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
+        [Parameter()][switch] $ConfirmQuery,
         [Parameter()][object] $Body,
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,
@@ -22,7 +23,9 @@ function Invoke-MT5SelectedDeleteBatch {
         [Parameter()][ValidateRange(1, 300)][double] $RequestTimeout
     )
     if (-not $PSCmdlet.ShouldProcess('MT5/SelectedDeleteBatch')) { return }
-    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT5/{tradePlatform}/SelectedDeleteBatch"; TradePlatform = $TradePlatform; Body = $Body; DefaultRequestTimeout = 15 }
+    $q = @{}
+    if ($ConfirmQuery) { $q['confirm'] = 'true' }
+    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT5/{tradePlatform}/SelectedDeleteBatch"; TradePlatform = $TradePlatform; Query = $q; Body = $Body; DefaultRequestTimeout = 15 }
     if ($PSBoundParameters.ContainsKey('CacheId')) { $reqArgs.CacheId = $CacheId }
     if ($PSBoundParameters.ContainsKey('CacheTimeout')) { $reqArgs.CacheTimeout = $CacheTimeout }
     if ($PSBoundParameters.ContainsKey('IdempotencyKey')) { $reqArgs.IdempotencyKey = $IdempotencyKey }

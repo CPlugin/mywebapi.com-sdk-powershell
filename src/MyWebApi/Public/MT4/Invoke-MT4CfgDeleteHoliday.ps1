@@ -15,7 +15,11 @@ function Invoke-MT4CfgDeleteHoliday {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
-        [Parameter(Mandatory)][string] $Pos,
+        [Parameter()][int] $Year,
+        [Parameter()][int] $Month,
+        [Parameter()][int] $Day,
+        [Parameter()][int] $From,
+        [Parameter()][string] $Symbol,
         [Parameter()][object] $Body,
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,
@@ -23,7 +27,13 @@ function Invoke-MT4CfgDeleteHoliday {
         [Parameter()][ValidateRange(1, 300)][double] $RequestTimeout
     )
     if (-not $PSCmdlet.ShouldProcess('MT4/CfgDeleteHoliday')) { return }
-    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT4/{tradePlatform}/CfgDeleteHoliday/$([uri]::EscapeDataString([string]$Pos))"; TradePlatform = $TradePlatform; Body = $Body; DefaultRequestTimeout = 15 }
+    $q = @{}
+    if ($PSBoundParameters.ContainsKey('Year')) { $q['year'] = $Year }
+    if ($PSBoundParameters.ContainsKey('Month')) { $q['month'] = $Month }
+    if ($PSBoundParameters.ContainsKey('Day')) { $q['day'] = $Day }
+    if ($PSBoundParameters.ContainsKey('From')) { $q['from'] = $From }
+    if ($PSBoundParameters.ContainsKey('Symbol')) { $q['symbol'] = $Symbol }
+    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT4/{tradePlatform}/CfgDeleteHoliday"; TradePlatform = $TradePlatform; Query = $q; Body = $Body; DefaultRequestTimeout = 15 }
     if ($PSBoundParameters.ContainsKey('CacheId')) { $reqArgs.CacheId = $CacheId }
     if ($PSBoundParameters.ContainsKey('CacheTimeout')) { $reqArgs.CacheTimeout = $CacheTimeout }
     if ($PSBoundParameters.ContainsKey('IdempotencyKey')) { $reqArgs.IdempotencyKey = $IdempotencyKey }

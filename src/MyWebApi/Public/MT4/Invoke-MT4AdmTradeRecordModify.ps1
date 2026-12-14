@@ -3,7 +3,7 @@ function Invoke-MT4AdmTradeRecordModify {
     .SYNOPSIS
         Modify trade record (admin)
     .PARAMETER Body
-        Patch fields. The DTO's `order` field is ignored - the path parameter is the source of truth.
+        The fields to change; an omitted one keeps its server value. `order` is ignored - the path is the source of truth.
         Pass any value that ConvertTo-Json can serialize (a hashtable or [pscustomobject] for an object).
     .PARAMETER RequestTimeout
         How long the server waits for the trading platform, in seconds (1-300).

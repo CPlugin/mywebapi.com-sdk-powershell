@@ -3,7 +3,7 @@ function Invoke-MT5TickHistoryReplace {
     .SYNOPSIS
         Replace the stored ticks of a period
     .PARAMETER Body
-        Ticks to write into the window.
+        Ticks to write into the window; each must carry its quote time and positive bid and ask prices.
         Pass any value that ConvertTo-Json can serialize (a hashtable or [pscustomobject] for an object).
     .PARAMETER RequestTimeout
         How long the server waits for the trading platform, in seconds (1-300).
@@ -16,8 +16,8 @@ function Invoke-MT5TickHistoryReplace {
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
         [Parameter(Mandatory)][string] $Symbol,
-        [Parameter()][string] $From,
-        [Parameter()][string] $To,
+        [Parameter(Mandatory)][string] $From,
+        [Parameter(Mandatory)][string] $To,
         [Parameter()][object] $Body,
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,

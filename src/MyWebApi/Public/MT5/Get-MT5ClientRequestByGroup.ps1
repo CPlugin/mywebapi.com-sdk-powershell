@@ -12,7 +12,7 @@ function Get-MT5ClientRequestByGroup {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
-        [Parameter()][string] $Groups,
+        [Parameter(Mandatory)][string] $Groups,
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,
         [Parameter()][string] $IdempotencyKey,

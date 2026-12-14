@@ -1,7 +1,7 @@
 function Get-MT5OrderGetOpen {
     <#
     .SYNOPSIS
-        Open orders of an account
+        Open orders of an account, read from the cached copy
     .PARAMETER RequestTimeout
         How long the server waits for the trading platform, in seconds (1-300).
         Default for this operation: 10 s (read).

@@ -15,7 +15,11 @@ function Invoke-MT4CfgShiftHoliday {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
-        [Parameter(Mandatory)][string] $Pos,
+        [Parameter()][int] $Year,
+        [Parameter()][int] $Month,
+        [Parameter()][int] $Day,
+        [Parameter()][int] $From,
+        [Parameter()][string] $Symbol,
         [Parameter()][int] $Shift,
         [Parameter()][object] $Body,
         [Parameter()][Nullable[guid]] $CacheId,
@@ -25,8 +29,13 @@ function Invoke-MT4CfgShiftHoliday {
     )
     if (-not $PSCmdlet.ShouldProcess('MT4/CfgShiftHoliday')) { return }
     $q = @{}
+    if ($PSBoundParameters.ContainsKey('Year')) { $q['year'] = $Year }
+    if ($PSBoundParameters.ContainsKey('Month')) { $q['month'] = $Month }
+    if ($PSBoundParameters.ContainsKey('Day')) { $q['day'] = $Day }
+    if ($PSBoundParameters.ContainsKey('From')) { $q['from'] = $From }
+    if ($PSBoundParameters.ContainsKey('Symbol')) { $q['symbol'] = $Symbol }
     if ($PSBoundParameters.ContainsKey('Shift')) { $q['shift'] = $Shift }
-    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT4/{tradePlatform}/CfgShiftHoliday/$([uri]::EscapeDataString([string]$Pos))"; TradePlatform = $TradePlatform; Query = $q; Body = $Body; DefaultRequestTimeout = 15 }
+    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT4/{tradePlatform}/CfgShiftHoliday"; TradePlatform = $TradePlatform; Query = $q; Body = $Body; DefaultRequestTimeout = 15 }
     if ($PSBoundParameters.ContainsKey('CacheId')) { $reqArgs.CacheId = $CacheId }
     if ($PSBoundParameters.ContainsKey('CacheTimeout')) { $reqArgs.CacheTimeout = $CacheTimeout }
     if ($PSBoundParameters.ContainsKey('IdempotencyKey')) { $reqArgs.IdempotencyKey = $IdempotencyKey }
