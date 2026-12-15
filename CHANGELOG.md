@@ -2,7 +2,7 @@
 
 All notable changes to the `MyWebApi` PowerShell module. The module follows [semver](https://semver.org/); while it is at `0.x`, a minor release may contain breaking changes.
 
-## [0.9.0] (unreleased)
+## [0.9.0] - 2026-12-15
 
 Regenerated from the WebAPI v2 specification of 15.12.2026 (452 paths, 455 generated cmdlets, 468 exported functions). The REST surface changes; the real-time layer is unchanged.
 
