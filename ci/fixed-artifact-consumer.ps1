@@ -43,11 +43,11 @@ try {
     $manifestPath = Join-Path $ArtifactDir 'MyWebApi.psd1'
     if (-not (Test-Path $manifestPath)) { throw "MyWebApi.psd1 missing from artifact: $ArtifactDir" }
     $manifest = Test-ModuleManifest -Path $manifestPath
-    if ($manifest.Version -ne [version]'0.8.0') { throw "Expected module 0.8.0, got $($manifest.Version)." }
+    if ($manifest.Version -ne [version]'0.9.0') { throw "Expected module 0.9.0, got $($manifest.Version)." }
     Import-Module $manifestPath -Force
     $moduleImported = $true
     $exports = @(Get-Command -Module MyWebApi)
-    if ($exports.Count -lt 469) { throw "Expected full export surface, got $($exports.Count)." }
+    if ($exports.Count -lt 468) { throw "Expected full export surface, got $($exports.Count)." }
     if (-not (Get-Command Register-MT5Realtime).Parameters.ContainsKey('MaxBatchSize')) { throw 'Batched-tick parameters missing from Register-MT5Realtime.' }
     if (-not (Get-Command Unregister-MT4Realtime).Parameters.ContainsKey('Category')) { throw 'Unregister-MT4Realtime missing from the artifact.' }
     if (-not (Get-Command Get-MT4AdmBalanceCheck).Parameters.ContainsKey('Connection')) { throw 'Generated connection parameter missing.' }
@@ -56,6 +56,17 @@ try {
     if (-not (Get-Command Connect-MT4Realtime).Parameters.ContainsKey('Session')) { throw 'Realtime session parameter missing.' }
     if (-not (Get-Command Invoke-MT4AdmBalanceFix).Parameters.ContainsKey('RequestTimeout')) { throw 'Generated RequestTimeout parameter missing.' }
     if (-not (Get-Command Connect-MyWebApi).Parameters.ContainsKey('RequestTimeout')) { throw 'Session RequestTimeout parameter missing.' }
+    $requiredQuery = @(
+        @{ Cmdlet = 'Get-MT4TradesGetBySymbol'; Parameter = 'Symbol' },
+        @{ Cmdlet = 'Get-MT4DailyReportsRequest'; Parameter = 'Logins' },
+        @{ Cmdlet = 'Get-MT5TicksHistory'; Parameter = 'From' },
+        @{ Cmdlet = 'Get-MT5SettingGet'; Parameter = 'Key' }
+    )
+    foreach ($check in $requiredQuery) {
+        $parameter = (Get-Command $check.Cmdlet).Parameters[$check.Parameter]
+        $mandatory = $parameter.Attributes | Where-Object { $_ -is [System.Management.Automation.ParameterAttribute] } | Select-Object -ExpandProperty Mandatory
+        if (-not $mandatory) { throw "Required query parameter -$($check.Parameter) of $($check.Cmdlet) is not Mandatory." }
+    }
 
     # Public HTTPS is mandatory; loopback HTTP is test-only and explicit.
     Assert-Throws { Connect-MyWebApi -BaseUrl 'http://127.0.0.1:1' -AccessToken 'synthetic' | Out-Null } 'HTTPS|loopback'

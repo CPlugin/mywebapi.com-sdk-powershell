@@ -403,7 +403,6 @@
     'Invoke-MT5SelectedDelete',
     'Invoke-MT5SelectedDeleteAll',
     'Invoke-MT5SelectedDeleteBatch',
-    'Invoke-MT5SelectedShift',
     'Invoke-MT5SettingDelete',
     'Invoke-MT5SettingSet',
     'Invoke-MT5SubscriptionCancel',

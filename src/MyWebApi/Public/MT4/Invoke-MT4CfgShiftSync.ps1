@@ -15,7 +15,8 @@ function Invoke-MT4CfgShiftSync {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
-        [Parameter(Mandatory)][string] $Pos,
+        [Parameter(Mandatory)][string] $Server,
+        [Parameter(Mandatory)][string] $Login,
         [Parameter()][int] $Shift,
         [Parameter()][object] $Body,
         [Parameter()][Nullable[guid]] $CacheId,
@@ -25,8 +26,10 @@ function Invoke-MT4CfgShiftSync {
     )
     if (-not $PSCmdlet.ShouldProcess('MT4/CfgShiftSync')) { return }
     $q = @{}
+    if ($PSBoundParameters.ContainsKey('Server')) { $q['server'] = $Server }
+    if ($PSBoundParameters.ContainsKey('Login')) { $q['login'] = $Login }
     if ($PSBoundParameters.ContainsKey('Shift')) { $q['shift'] = $Shift }
-    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT4/{tradePlatform}/CfgShiftSync/$([uri]::EscapeDataString([string]$Pos))"; TradePlatform = $TradePlatform; Query = $q; Body = $Body; DefaultRequestTimeout = 15 }
+    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT4/{tradePlatform}/CfgShiftSync"; TradePlatform = $TradePlatform; Query = $q; Body = $Body; DefaultRequestTimeout = 15 }
     if ($PSBoundParameters.ContainsKey('CacheId')) { $reqArgs.CacheId = $CacheId }
     if ($PSBoundParameters.ContainsKey('CacheTimeout')) { $reqArgs.CacheTimeout = $CacheTimeout }
     if ($PSBoundParameters.ContainsKey('IdempotencyKey')) { $reqArgs.IdempotencyKey = $IdempotencyKey }

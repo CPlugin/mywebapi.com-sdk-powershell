@@ -148,6 +148,8 @@ Get-Command -Module MyWebApi -Verb Get       # reads
 Get-Help Get-MT4UserRecordGet -Full          # per-cmdlet help
 ```
 
+A query parameter the API marks required is a Mandatory PowerShell parameter — for example `-Symbol` on `Get-MT4TradesGetBySymbol`, `-From`/`-To`/`-Logins` on the report windows, or `-Section`/`-Key` on `Get-MT5SettingGet`. PowerShell asks for it before anything is sent, so a missing value never reaches the server as a `Validation` error.
+
 ## Pagination
 
 List endpoints accept `-Limit`/`-Cursor`, or `-All` to walk every page transparently:
@@ -170,7 +172,12 @@ When the platform does not answer in time, the cmdlet throws a terminating error
 | `OutcomeUnknown` | `unknown` | A trade or change did not finish in time and **may still be applied**. | Never repeat blindly. Repeat with the **same** `-IdempotencyKey` to get the original result, or check the result first. |
 | `OutcomeUnknown` | `in-progress` | A request with the same `Idempotency-Key` is still running; this repeat was not executed. | Repeat later with the same key. |
 | `Busy` | `not-started` | Refused before it reached the platform. Nothing was changed. | Safe to repeat after a short pause. |
-| `Validation` | — | E.g. a timeout outside 1–300 s. | Fix the request. |
+| `Validation` | — | HTTP 400/422, e.g. a malformed request or a timeout outside 1–300 s. | Fix the request. |
+| `Forbidden` | — | HTTP 401/403: the credential lacks the right the operation needs. Nothing was changed. | Use a credential with that right. |
+| `NotFound` | — | HTTP 404: the object does not exist or is not visible to this credential. Nothing was changed. | Check the identifier. |
+| `Internal` | — | Any other non-2xx status (for example a 5xx from the host or a proxy). | A read is safe to repeat later; for a change, check its result first. |
+
+A non-2xx answer is reported through the same terminating error as a v2 error envelope: `FullyQualifiedErrorId` is `MyWebApiError,<code>`, `TargetObject.HttpStatus` is the HTTP status, `TargetObject.ActivityId` is the server trace id (`traceId`, or `meta.activityId` of an envelope), and the server body is kept on `TargetObject.ProblemDetails` (ASP.NET ProblemDetails, with field errors in `TargetObject.ValidationErrors`) or `TargetObject.ServerEnvelope` (v2 envelope); an unparsed body is on `TargetObject.ResponseBodyText`.
 
 If no HTTP response arrives at all within the deadline, the error id is `MyWebApiHttpTimeout` with `TargetObject.Source = 'client'`; for a write its `Outcome` is `unknown` and the same rule applies.
 

@@ -15,8 +15,8 @@ function Invoke-MT5SettingDelete {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
-        [Parameter()][string] $Section,
-        [Parameter()][string] $Key,
+        [Parameter(Mandatory)][string] $Section,
+        [Parameter(Mandatory)][string] $Key,
         [Parameter()][object] $Body,
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,

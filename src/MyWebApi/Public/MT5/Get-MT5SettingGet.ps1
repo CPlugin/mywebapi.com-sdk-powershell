@@ -12,8 +12,8 @@ function Get-MT5SettingGet {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
-        [Parameter()][string] $Section,
-        [Parameter()][string] $Key,
+        [Parameter(Mandatory)][string] $Section,
+        [Parameter(Mandatory)][string] $Key,
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,
         [Parameter()][string] $IdempotencyKey,

@@ -3,7 +3,7 @@ function Invoke-MT4CfgUpdateDataServer {
     .SYNOPSIS
         Update data-server entry
     .PARAMETER Body
-        Replacement contents for the row at pos
+        Replacement contents for the matched row
         Pass any value that ConvertTo-Json can serialize (a hashtable or [pscustomobject] for an object).
     .PARAMETER RequestTimeout
         How long the server waits for the trading platform, in seconds (1-300).
@@ -15,7 +15,7 @@ function Invoke-MT4CfgUpdateDataServer {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
-        [Parameter(Mandatory)][string] $Pos,
+        [Parameter(Mandatory)][string] $Server,
         [Parameter()][object] $Body,
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,
@@ -23,7 +23,9 @@ function Invoke-MT4CfgUpdateDataServer {
         [Parameter()][ValidateRange(1, 300)][double] $RequestTimeout
     )
     if (-not $PSCmdlet.ShouldProcess('MT4/CfgUpdateDataServer')) { return }
-    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT4/{tradePlatform}/CfgUpdateDataServer/$([uri]::EscapeDataString([string]$Pos))"; TradePlatform = $TradePlatform; Body = $Body; DefaultRequestTimeout = 15 }
+    $q = @{}
+    if ($PSBoundParameters.ContainsKey('Server')) { $q['server'] = $Server }
+    $reqArgs = @{ Method = 'Post'; Path = "/api/v2/MT4/{tradePlatform}/CfgUpdateDataServer"; TradePlatform = $TradePlatform; Query = $q; Body = $Body; DefaultRequestTimeout = 15 }
     if ($PSBoundParameters.ContainsKey('CacheId')) { $reqArgs.CacheId = $CacheId }
     if ($PSBoundParameters.ContainsKey('CacheTimeout')) { $reqArgs.CacheTimeout = $CacheTimeout }
     if ($PSBoundParameters.ContainsKey('IdempotencyKey')) { $reqArgs.IdempotencyKey = $IdempotencyKey }

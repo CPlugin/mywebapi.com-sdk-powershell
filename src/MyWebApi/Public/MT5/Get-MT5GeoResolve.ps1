@@ -12,7 +12,7 @@ function Get-MT5GeoResolve {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
-        [Parameter()][string] $Address,
+        [Parameter(Mandatory)][string] $Address,
         [Parameter()][int] $Flags,
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,

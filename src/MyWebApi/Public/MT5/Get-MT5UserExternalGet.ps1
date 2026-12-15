@@ -1,7 +1,7 @@
 function Get-MT5UserExternalGet {
     <#
     .SYNOPSIS
-        Read an account by its number in an external trading system, from the pump cache
+        Read an account by its number in an external trading system, from the cached copy
     .PARAMETER RequestTimeout
         How long the server waits for the trading platform, in seconds (1-300).
         Default for this operation: 10 s (read).

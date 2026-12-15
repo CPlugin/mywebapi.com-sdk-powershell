@@ -3,7 +3,7 @@ function Update-MT5GroupRecord {
     .SYNOPSIS
         Partially update a group
     .PARAMETER Body
-        JSON Merge Patch: an object with only the fields to change.
+        Object with only the fields to change; unknown fields and nulls are refused.
         Pass a hashtable or [pscustomobject]; it is sent as a JSON object.
     .PARAMETER RequestTimeout
         How long the server waits for the trading platform, in seconds (1-300).

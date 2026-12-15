@@ -13,7 +13,7 @@ function Get-MT5SymbolExist {
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
         [Parameter(Mandatory)][string] $Symbol,
-        [Parameter()][string] $Group,
+        [Parameter(Mandatory)][string] $Group,
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,
         [Parameter()][string] $IdempotencyKey,

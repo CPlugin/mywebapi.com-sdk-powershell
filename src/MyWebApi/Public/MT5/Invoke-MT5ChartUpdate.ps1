@@ -3,7 +3,7 @@ function Invoke-MT5ChartUpdate {
     .SYNOPSIS
         Change the stored minute bars of a symbol
     .PARAMETER Body
-        Bars to write; each must carry its opening time.
+        Bars to write; each must carry its opening time and all four prices.
         Pass any value that ConvertTo-Json can serialize (a hashtable or [pscustomobject] for an object).
     .PARAMETER RequestTimeout
         How long the server waits for the trading platform, in seconds (1-300).

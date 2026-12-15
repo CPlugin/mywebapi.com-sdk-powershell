@@ -12,9 +12,9 @@ function Get-MT4DailyReportsRequest {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
-        [Parameter()][string] $From,
-        [Parameter()][string] $To,
-        [Parameter()][int[]] $Logins,
+        [Parameter(Mandatory)][string] $From,
+        [Parameter(Mandatory)][string] $To,
+        [Parameter(Mandatory)][int[]] $Logins,
         [Parameter()][string] $Name,
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,

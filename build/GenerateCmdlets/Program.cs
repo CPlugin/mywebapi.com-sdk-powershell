@@ -159,12 +159,14 @@ for (int idx = 0; idx < collected.Count; idx++)
             : "[CmdletBinding()]";
         sb.AppendLine($"    {cmdletBinding}");
 
-        // * Query params (op.parameters where in == "query"). Each becomes its own optional
-        //   cmdlet parameter, PascalCased from the OpenAPI name; the ORIGINAL wire name is kept
-        //   as the query key when the request is built below. Reserved cmdlet-parameter names
-        //   (see reservedParamNames above) get a "Query" suffix so they don't collide with
-        //   PowerShell's own common parameters.
-        var queryParams = new List<(string WireName, string ParamName, string TypeAnnotation, bool IsSwitch)>();
+        // * Query params (op.parameters where in == "query"). Each becomes its own cmdlet
+        //   parameter, PascalCased from the OpenAPI name; the ORIGINAL wire name is kept as the
+        //   query key when the request is built below. A query parameter the specification marks
+        //   required is Mandatory, so the caller learns about it at binding time instead of a
+        //   server Validation error. Reserved cmdlet-parameter names (see reservedParamNames
+        //   above) get a "Query" suffix so they don't collide with PowerShell's own common
+        //   parameters.
+        var queryParams = new List<(string WireName, string ParamName, string TypeAnnotation, bool IsSwitch, bool IsRequired)>();
         if (op.TryGetProperty("parameters", out var opParamsEl) && opParamsEl.ValueKind == JsonValueKind.Array)
         {
             foreach (var p in opParamsEl.EnumerateArray())
@@ -173,10 +175,11 @@ for (int idx = 0; idx < collected.Count; idx++)
                 string wireName = p.GetProperty("name").GetString() ?? "";
                 var schema = p.TryGetProperty("schema", out var schemaEl) ? schemaEl : default;
                 var (typeAnnotation, isSwitch) = MapQueryParamType(schema);
+                bool isRequired = p.TryGetProperty("required", out var requiredEl) && requiredEl.ValueKind == JsonValueKind.True;
                 string pascalName = Pascal(wireName);
                 string paramName = reservedParamNames.Contains(pascalName) || generatorOwnedParamNames.Contains(pascalName)
                     ? pascalName + "Query" : pascalName;
-                queryParams.Add((wireName, paramName, typeAnnotation, isSwitch));
+                queryParams.Add((wireName, paramName, typeAnnotation, isSwitch, isRequired));
             }
         }
         // Cursor-paged endpoints (both "limit" and "cursor" query params) also get -All, which
@@ -195,7 +198,8 @@ for (int idx = 0; idx < collected.Count; idx++)
         }
         foreach (var q in queryParams)
         {
-            paramLines.Add($"        [Parameter()]{q.TypeAnnotation} ${q.ParamName}");
+            string attribute = q.IsRequired ? "[Parameter(Mandatory)]" : "[Parameter()]";
+            paramLines.Add($"        {attribute}{q.TypeAnnotation} ${q.ParamName}");
         }
         if (isPaged) paramLines.Add("        [Parameter()][switch] $All");
         // Body param for mutating ops.
