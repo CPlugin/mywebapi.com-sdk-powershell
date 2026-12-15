@@ -2,6 +2,31 @@
 
 All notable changes to the `MyWebApi` PowerShell module. The module follows [semver](https://semver.org/); while it is at `0.x`, a minor release may contain breaking changes.
 
+## [0.10.0] - 2026-12-15
+
+Regenerated from the WebAPI v2 specification of 15.12.2026 (453 paths, 456 generated cmdlets, 469 exported functions). The v2 records publish their reserved blocks and platform identifiers, and the real-time payloads follow the expanded records: an account record carries its credentials, a trade record its conversion and API data, and a symbol record its whole session calendar.
+
+### Added
+
+- `Get-MT5GroupSymbols`: the symbol settings of an MT5 group (`GET /api/v2/MT5/{tradePlatform}/GroupSymbols/{group}`).
+
+### Changed
+
+- The v2 records publish what the trade platform keeps for the account, deal, order, position, symbol and tick: `apiData` (per-application entries of `appId`, `id` and `bits`), `reserved2`, the MT4 symbol-session `align` block, the MT5 market-tick `reserved` block, and the MT5 account `externalAccounts` (each `gatewayId` a decimal string carrying the whole unsigned 64-bit range and an opaque account string), `visitorID` (the same decimal string form), `limitOrders` and `limitPositionsValue`. Values published as text stay that exact text; the same fields are returned by the real-time payloads.
+- `Invoke-MT4BackupRestoreUsers` takes the extended restore record of the operation: `apiData` (16 bytes, Base64), `reserved2` (16 bytes, Base64), `unused` (40 bytes, Base64), and `enable`, `enableReadOnly` and `enableReserved` as the raw platform integers. The body is sent unchanged; the field descriptions come from the specification.
+- `Get-MT4SymbolInfoUpdated` is described as the list of latest symbol records (cached).
+- `Get-MT4NewsGet`, `Get-MT4NewsTopicGet` and `Get-MT4NewsBodyGet` return news topics with the record's body fields: `body` (the text the record carries, `null` when it carries none), `bodyState` (always present, by name: `NotReported`, `NotIncluded`, `Available` or `Malformed`) and `reportedBodyByteLength` (the length the record declared, `null` when it declared none). `Available` with an empty `body` is a genuinely empty message; the other states do not confirm an empty body. `Get-MT4NewsBodyGet` documents `NotFound` when no cached body exists. The two news reads are now described as listing and getting news topics.
+- The `-RequestTimeout` help of every cmdlet whose operation documents both timeout outcomes names both, taken from the operation description: `X-Request-Outcome: unknown` answers `OutcomeUnknown` and the operation may still be completed or applied (check the result, or repeat with the same `-IdempotencyKey`), while `X-Request-Outcome: not-started` answers `Timeout`, nothing was changed and the request is safe to repeat. This covers every write and the reads that consume what they return (`Get-MT4UsersSyncRead`, `Get-MT4TradesSyncRead`), whose former wording promised a safe repeat.
+
+- `Receive-MT4Realtime` and `Receive-MT5Realtime` document what a payload now contains: the trade server's record in full, in the server's own casing and JSON form, credentials included, byte fields as Base64 text (`convReserv`, `reserved2`, `unused`, `apiData`) and the session calendar as a list of weekdays each holding a list of open/close windows (`sessions` on MT4, `sessionQuote`/`sessionTrade` on MT5). No field is filtered from a payload.
+- The reserved blocks are returned with the records: `reserved` (26 words) of an MT5 tick, `align` (7 words) of an MT4 session window, and the reserved words of the MT4 user and symbol records. Fields the contract publishes as text stay that exact text: `gatewayId` of `externalAccounts` and `visitorID` of the account record are decimal strings carrying the whole unsigned 64-bit range, `bits` of `apiData` is 16 lowercase hexadecimal digits, and an external account number is not trimmed or interpreted.
+
+### Fixed
+
+- More enum fields are presented by name when an older server sends them as numbers: MT4 `state`, `reason` and `activationType` of `StreamTrades` (the negative rollback codes included) and `profitCalculationMode`, `symbolExecMode`, `swapType`, `gtcMode` and `marginCalculationMode` of the symbol records. Before, those fields kept the raw number. Names sent by a current server are accepted in any letter case, and an unknown value is still returned as it arrived.
+- A 422 is no longer described as a request the server refused before doing anything: the guidance now says that it also reports an `Idempotency-Key` reused with a different request, one bound to another caller or a key state the server cannot resolve, that the original change may already be applied, and that the caller checks the result or the server state before repeating. The SDK still never retries a 422 automatically and a write stays one-shot.
+- A payload nested deeper than 20 levels no longer fails to parse with a JSON conversion error, which ended `Receive-*Realtime` mid-stream; the limit is now 100 levels, above any record the hubs send. The symbol session calendars nest two levels.
+
 ## [0.9.0] - 2026-12-15
 
 Regenerated from the WebAPI v2 specification of 15.12.2026 (452 paths, 455 generated cmdlets, 468 exported functions). The REST surface changes; the real-time layer is unchanged.

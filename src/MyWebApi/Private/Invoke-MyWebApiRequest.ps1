@@ -1,4 +1,4 @@
-# * The server may take longer than the requested timeout to answer: time spent opening the
+﻿# * The server may take longer than the requested timeout to answer: time spent opening the
 #   trade-platform connection extends its deadline by up to 20 s. The HTTP call's own deadline
 #   therefore sits this far beyond the server's, so the server's answer (Timeout, OutcomeUnknown)
 #   arrives instead of an ambiguous client-side abort.
@@ -14,7 +14,8 @@ function Get-MyWebApiErrorGuidance {
     param(
         [string] $Code,
         [string] $Outcome,
-        [string] $IdempotencyKey
+        [string] $IdempotencyKey,
+        [Nullable[int]] $HttpStatus
     )
     switch ($Code) {
         'Timeout' {
@@ -33,6 +34,16 @@ function Get-MyWebApiErrorGuidance {
             return 'The operation did not finish in time and may still be applied by the trading platform. Do not repeat it blindly: check the result first. Pass -IdempotencyKey on writes so that a repeat returns the original result instead of executing twice.'
         }
         'Validation' {
+            # * A 422 is not only a malformed request: it also reports an Idempotency-Key that was
+            #   reused with a different request, one bound to another caller, or a key state the
+            #   server cannot resolve. The original change may already be applied, so a repeat is
+            #   never automatic and the caller checks the result first.
+            if ($HttpStatus -eq 422) {
+                if ($IdempotencyKey) {
+                    return 'The server did not execute this copy of the request, but a 422 also reports an Idempotency-Key that was already used with a different request, one bound to another caller, or a key state the server cannot resolve, so the original request may already have been applied. Check the result of the original request or the server state before sending anything again; nothing is retried automatically. Resending the original request with the same -IdempotencyKey only returns its stored answer or is refused, it never executes it twice.'
+                }
+                return 'The server did not execute this request, but a 422 can also mean an earlier copy of it is still unresolved, so check the server state before repeating. Nothing is retried automatically; pass -IdempotencyKey on writes so that a repeat returns the original answer instead of executing twice.'
+            }
             return 'The server rejected the request before doing anything. Correct the request and send it again.'
         }
         'Forbidden' {
@@ -185,7 +196,7 @@ function Resolve-MyWebApiHttpErrorDetails {
         ProblemDetails        = if ($isProblemDetails) { $parsedBody } else { $null }
         ServerEnvelope        = if ($errorEnvelope) { $parsedBody } else { $null }
         ResponseBodyText      = if ($null -eq $parsedBody -and -not [string]::IsNullOrWhiteSpace($ResponseBody)) { $ResponseBody.Substring(0, [Math]::Min(2000, $ResponseBody.Length)) } else { $null }
-        Guidance              = Get-MyWebApiErrorGuidance -Code $code -Outcome $outcome -IdempotencyKey $IdempotencyKey
+        Guidance              = Get-MyWebApiErrorGuidance -Code $code -Outcome $outcome -IdempotencyKey $IdempotencyKey -HttpStatus $StatusCode
     }
     return [pscustomobject]@{ Message = "$message ($suffix)."; Details = $details }
 }

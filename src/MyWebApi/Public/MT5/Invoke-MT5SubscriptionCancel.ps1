@@ -9,7 +9,7 @@ function Invoke-MT5SubscriptionCancel {
         How long the server waits for the trading platform, in seconds (1-300).
         Default for this operation: 5 s (trade operation).
         Overrides the session default set with Connect-MyWebApi -RequestTimeout.
-        When the platform does not answer in time the error code is OutcomeUnknown: the change may still be applied, so check the result or repeat with the same -IdempotencyKey instead of repeating blindly.
+        When the platform does not answer in time the error code is OutcomeUnknown for X-Request-Outcome: unknown (the change may still be applied: check the result or repeat with the same -IdempotencyKey instead of repeating blindly) and Timeout for X-Request-Outcome: not-started (the request never reached the platform, nothing was changed and it is safe to repeat).
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(

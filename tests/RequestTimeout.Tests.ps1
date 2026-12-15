@@ -1,4 +1,4 @@
-BeforeAll {
+﻿BeforeAll {
     Import-Module "$PSScriptRoot/../src/MyWebApi/MyWebApi.psd1" -Force
 }
 
@@ -291,8 +291,13 @@ Describe 'Request timeouts' {
 Describe 'Invoke-MyWebApiHttpJson response headers' {
     It 'captures response headers and honours -TimeoutSeconds against a loopback server' {
         InModuleScope MyWebApi {
+            # The OS assigns the port (0 = any free one), so the tests reserve no fixed local
+            # number and the machine's port registry needs no entry for them.
+            $probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+            $probe.Start()
+            $port = ([System.Net.IPEndPoint]$probe.LocalEndpoint).Port
+            $probe.Stop()
             $listener = [System.Net.HttpListener]::new()
-            $port = Get-Random -Minimum 20000 -Maximum 60000
             $prefix = "http://127.0.0.1:$port/"
             $listener.Prefixes.Add($prefix)
             $listener.Start()

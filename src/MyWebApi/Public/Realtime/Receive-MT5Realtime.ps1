@@ -14,7 +14,13 @@ function Receive-MT5Realtime {
         -Category Users, Deals, Orders, Positions and Symbols subscribe to arrive as OnUser, OnDeal,
         OnDealClean, OnOrder, OnOrderClean, OnOrderSync, OnPosition, OnPositionClean,
         OnPositionSync, OnSymbol and OnSymbolSync; the Clean events say a login's cached records
-        were dropped, the Sync events say the server finished pushing a full snapshot.
+        were dropped, the Sync events say the server finished pushing a full snapshot. A payload is
+        the trade server's record in full, in its own casing and JSON form: the account record of
+        OnUser carries its credentials (phonePassword, otpSecret), and the symbol record of OnSymbol
+        carries its session calendar as sessionQuote and sessionTrade, each a list of weekdays and
+        each weekday a list of open/close windows. The kind of OnUser, OnDeal, OnOrder, OnPosition and
+        OnSymbol is returned by name (the server may send numbers; both are accepted); an unknown
+        value is returned as it arrived.
         Status items: besides the hub's own events the output carries Reconnecting (payload
         attempt, delayMilliseconds, error), Reconnected (attempt, generation), ResubscribeFailed
         (method, arguments, error: the server refused one repeated subscription), ItemsDropped

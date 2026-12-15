@@ -1,4 +1,4 @@
-BeforeAll {
+﻿BeforeAll {
     Import-Module "$PSScriptRoot/../src/MyWebApi/MyWebApi.psd1" -Force
 }
 
@@ -117,6 +117,66 @@ Describe 'Invoke-MyWebApiRequest' {
     }
 }
 
+Describe 'MT4 news topic body fields (v2 record)' {
+    BeforeEach {
+        InModuleScope MyWebApi {
+            $script:MyWebApiContext = @{
+                BaseUrl = 'https://api.example'; AccessToken = 'tok'; ExpiresAt = [DateTimeOffset]::UtcNow.AddHours(1)
+                ClientId = $null; DefaultTradePlatform = 'demo'
+            }
+        }
+    }
+
+    It 'returns bodyState as its name, one of the four documented values' {
+        InModuleScope MyWebApi {
+            Mock Invoke-MyWebApiHttpJson { $script:mockEnvelope }
+            foreach ($name in 'NotReported', 'NotIncluded', 'Available', 'Malformed') {
+                $script:mockEnvelope = [pscustomobject]@{ data = [pscustomobject]@{ key = 7; bodyState = $name; body = $null; reportedBodyByteLength = 0 } }
+                $topic = Get-MT4NewsBodyGet -Key 7
+                $topic.bodyState | Should -BeExactly $name
+                ($topic.bodyState -is [string]) | Should -BeTrue
+            }
+        }
+    }
+
+    It 'keeps an empty body apart from a missing one and carries the declared length' {
+        InModuleScope MyWebApi {
+            Mock Invoke-MyWebApiHttpJson { $script:mockEnvelope }
+            $script:mockEnvelope = [pscustomobject]@{ data = [pscustomobject]@{
+                key = 7; body = ''; bodyState = 'Available'; reportedBodyByteLength = 0 } }
+            $empty = Get-MT4NewsBodyGet -Key 7
+            $empty.body | Should -BeExactly ''
+            $empty.bodyState | Should -BeExactly 'Available'
+            $empty.reportedBodyByteLength | Should -Be 0
+        }
+    }
+
+    It 'keeps a null body and a null declared length null, with bodyState still present' {
+        InModuleScope MyWebApi {
+            Mock Invoke-MyWebApiHttpJson { $script:mockEnvelope }
+            $script:mockEnvelope = [pscustomobject]@{ data = [pscustomobject]@{
+                key = 8; body = $null; bodyState = 'NotIncluded'; reportedBodyByteLength = $null } }
+            $topic = Get-MT4NewsBodyGet -Key 8
+            $null -eq $topic.PSObject.Properties['body'].Value | Should -BeTrue
+            $null -eq $topic.PSObject.Properties['reportedBodyByteLength'].Value | Should -BeTrue
+            $topic.bodyState | Should -BeExactly 'NotIncluded'
+        }
+    }
+
+    It 'returns the body text of a record that carries one' {
+        InModuleScope MyWebApi {
+            Mock Invoke-MyWebApiHttpJson { $script:mockEnvelope }
+            $script:mockEnvelope = [pscustomobject]@{ data = [pscustomobject]@{
+                key = 9; topic = 'Synthetic'; body = 'Synthetic body text'; bodyState = 'Available'
+                reportedBodyByteLength = 19 } }
+            $topic = Get-MT4NewsBodyGet -Key 9
+            $topic.topic | Should -BeExactly 'Synthetic'
+            $topic.body | Should -BeExactly 'Synthetic body text'
+            $topic.reportedBodyByteLength | Should -Be 19
+        }
+    }
+}
+
 Describe 'HTTP error contract (consumer)' {
     # * The API host may answer a non-2xx status: ASP.NET ProblemDetails for a request the
     #   framework refused before routing (400/422), and the usual 401/403/404/5xx. Every SDK
@@ -126,10 +186,17 @@ Describe 'HTTP error contract (consumer)' {
             param(
                 [Parameter(Mandatory)][int] $Status,
                 [string] $Body = '',
-                [hashtable] $Headers = @{}
+                [hashtable] $Headers = @{},
+                [switch] $Write,
+                [string] $IdempotencyKey
             )
+            # The OS assigns the port (0 = any free one), so the tests reserve no fixed local
+            # number and the machine's port registry needs no entry for them.
+            $probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+            $probe.Start()
+            $port = ([System.Net.IPEndPoint]$probe.LocalEndpoint).Port
+            $probe.Stop()
             $listener = [System.Net.HttpListener]::new()
-            $port = Get-Random -Minimum 20000 -Maximum 60000
             $prefix = "http://127.0.0.1:$port/"
             $listener.Prefixes.Add($prefix)
             $listener.Start()
@@ -146,6 +213,11 @@ Describe 'HTTP error contract (consumer)' {
             try {
                 $connection = Connect-MyWebApi -BaseUrl $prefix -AccessToken 'test-token' `
                     -AllowInsecureLoopback -DefaultTradePlatform 'tp' -MaxGetRetries 0
+                if ($Write) {
+                    return ({ Invoke-MT4BackupRestoreUsers -Connection $connection -TradePlatform 'tp' `
+                            -Body @(@{ login = 42 }) -IdempotencyKey $IdempotencyKey -Confirm:$false } |
+                        Should -Throw -PassThru)
+                }
                 return ({ Get-MT4UserRecordGet -Connection $connection -TradePlatform 'tp' -Login 42 } |
                     Should -Throw -PassThru)
             } finally {
@@ -178,6 +250,29 @@ Describe 'HTTP error contract (consumer)' {
         $e.FullyQualifiedErrorId | Should -BeLike '*MyWebApiError,Validation*'
         $e.TargetObject.ActivityId | Should -Be 'trace-422'
         $e.Exception.Message | Should -Match 'cursor is not usable'
+    }
+
+    It 'treats a 422 on a keyed write as a change that may already be applied and forbids a blind repeat' {
+        $body = '{"data":null,"error":{"code":"Validation","message":"The Idempotency-Key was already used with a different request."},"meta":{"activityId":"a-422-key"}}'
+        $e = Invoke-LoopbackConsumerError -Status 422 -Body $body -Write -IdempotencyKey 'k-reused'
+
+        $e.FullyQualifiedErrorId | Should -BeLike '*MyWebApiError,Validation*'
+        $e.TargetObject.Code | Should -Be 'Validation'
+        $e.TargetObject.HttpStatus | Should -Be 422
+        $e.TargetObject.ActivityId | Should -Be 'a-422-key'
+        $e.TargetObject.IdempotencyKey | Should -Be 'k-reused'
+        $e.TargetObject.Retryable | Should -BeFalse
+        $e.ErrorDetails.RecommendedAction | Should -Match 'may already have been applied'
+        $e.ErrorDetails.RecommendedAction | Should -Match 'server state|original request'
+        $e.ErrorDetails.RecommendedAction | Should -Not -Match 'send it again'
+    }
+
+    It 'keeps the corrective wording for a 400 the request itself caused' {
+        $e = Invoke-LoopbackConsumerError -Status 400 -Body '{"title":"One or more validation errors occurred.","status":400,"errors":{"login":["The login field is required."]}}'
+
+        $e.TargetObject.Code | Should -Be 'Validation'
+        $e.ErrorDetails.RecommendedAction | Should -Match 'Correct the request and send it again'
+        $e.ErrorDetails.RecommendedAction | Should -Not -Match 'may already have been applied'
     }
 
     It 'maps 401 and 403 to Forbidden' {

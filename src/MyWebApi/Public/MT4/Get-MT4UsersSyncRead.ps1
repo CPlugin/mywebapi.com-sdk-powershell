@@ -4,9 +4,9 @@ function Get-MT4UsersSyncRead {
         Read user-records sync
     .PARAMETER RequestTimeout
         How long the server waits for the trading platform, in seconds (1-300).
-        Default for this operation: 30 s (history or report).
+        Default for this operation: 30 s (read that consumes what it returns).
         Overrides the session default set with Connect-MyWebApi -RequestTimeout.
-        When the platform does not answer in time the error code is Timeout: nothing was changed and the request is safe to repeat.
+        When the platform does not answer in time the error code is OutcomeUnknown for X-Request-Outcome: unknown (the operation may still be completed or may have consumed what it read: check the result before repeating it) and Timeout for X-Request-Outcome: not-started (nothing was changed and it is safe to repeat).
     #>
     [CmdletBinding()]
     param(

@@ -1,4 +1,4 @@
-# Real-time resilience: reconnect, replay of subscriptions, stream continuation, status items,
+﻿# Real-time resilience: reconnect, replay of subscriptions, stream continuation, status items,
 # dropped-item accounting and the MT5 event wiring. The sink runs against a scripted fake hub
 # link; the product C# source is compiled a second time under another namespace together with
 # that fake, so the tests exercise the shipped code without a SignalR server.
@@ -650,5 +650,307 @@ Describe 'hub arguments are always passed in full' {
         @($script:t.Server.Link(1).Invocations) | Should -Contain 'SubscribeToTicksBatch(EURUSD,200,200)'
         @($script:t.Server.Link(1).Invocations) | Should -Contain 'SubscribeToTicksOHLC(60)'
         @($script:t.Server.Link(1).Invocations) | Should -Contain 'stream:StreamTicks(EURUSD)'
+    }
+}
+
+# The v2 records publish the platform record in full: credentials included, byte fields as Base64
+# text, and the symbol session calendar as a nested list of weekdays and windows. These tests feed
+# the messages the hubs send and check that every field reaches the caller unchanged, so a field
+# the server added cannot silently disappear or come back with another value or type.
+Describe 'expanded v2 records reach the caller whole' {
+
+    It 'keeps every field of an MT4 trade record and names its enums' {
+        $json = @'
+{"kind":2,"order":555001,"login":900100,"symbol":"EURUSD","cmd":1,"volumeLots":0.25,"openPrice":1.12345,
+"openTime":"2026-12-14T10:00:00","sl":1.11,"tp":1.14,"closePrice":1.13,"closeTime":"2026-12-14T12:00:00",
+"commission":-2.5,"storage":-0.75,"profit":12.5,"taxes":0,"comment":"synthetic","state":3,"reason":7,
+"activationType":-1,"magic":777,"marginRate":1,"digits":5,"expiration":null,"timeStamp":"2026-12-14T12:00:05",
+"commissionAgent":0.1,"gatewayVolume":250,"gatewayVolumeLots":0.25,"gatewayOrder":88,"gatewayOpenPrice":11234,
+"gatewayClosePrice":11300,"convRates":[1.1,1.2,1.3,1.4,1.5,1.6,1.7,1.8],"convReserv":"AAECAwQFBgcICQ==",
+"apiData":[1,2,3,4,5,6,7,8]}
+'@
+        $p = InModuleScope MyWebApi -Parameters @{ json = $json } {
+            ConvertTo-MyWebApiRealtimePayload -Method 'StreamTrades' -Json $json
+        }
+        $p.PSObject.Properties.Name | Should -Be @('kind', 'order', 'login', 'symbol', 'cmd', 'volumeLots', 'openPrice',
+            'openTime', 'sl', 'tp', 'closePrice', 'closeTime', 'commission', 'storage', 'profit', 'taxes', 'comment',
+            'state', 'reason', 'activationType', 'magic', 'marginRate', 'digits', 'expiration', 'timeStamp',
+            'commissionAgent', 'gatewayVolume', 'gatewayVolumeLots', 'gatewayOrder', 'gatewayOpenPrice',
+            'gatewayClosePrice', 'convRates', 'convReserv', 'apiData')
+        $p.kind | Should -Be 'Deleted'
+        $p.cmd | Should -Be 'Sell'
+        $p.state | Should -Be 'ClosedNormal'
+        $p.reason | Should -Be 'API'
+        $p.activationType | Should -Be 'SLRollback'
+        $p.convReserv | Should -BeExactly 'AAECAwQFBgcICQ=='
+        $p.convRates | Should -Be @(1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8)
+        $p.apiData | Should -Be @(1, 2, 3, 4, 5, 6, 7, 8)
+        $p.gatewayVolumeLots | Should -Be 0.25
+    }
+
+    It 'delivers an MT4 account record with its credentials and leaves the free-text fields alone' {
+        $json = @'
+{"kind":1,"login":900100,"group":"demo\\standard","name":"Synthetic Holder","country":"ES","leverage":100,
+"balance":10000.5,"credit":0,"enabled":true,"readOnly":false,"regDate":"2026-01-02T03:04:05",
+"lastDate":"2026-12-14T09:00:00","email":"synthetic@example.invalid","phone":"+34900000000",
+"comment":"synthetic record","enableFlags":3,"enableChangePassword":3,"enableOtp":-1,
+"enableReserved":[7,8],"timeStamp":"2026-12-14T09:00:01","city":"Malaga","state":"Andalucia",
+"zipCode":"29001","address":"Calle Synthetic 1","leadSource":"api","id":"A-000123","status":"active",
+"agentAccount":0,"lastIp":16909060,"prevMonthBalance":9000,"prevBalance":9500,"interestRate":0,
+"taxes":0,"prevMonthEquity":9000,"prevEquity":9500,"reserved2":"AAECAwQFBgcICQoLDA0ODw==","sendReports":0,
+"userColor":255,"unused":"AAAA","password":"cGFzc3dvcmQ=","passwordInvestor":"aW52ZXN0b3I=",
+"passwordPhone":"1234","otpSecret":"b3RwLXNlY3JldA==","apiData":"AQID","secureReserved":"c2VjcmV0",
+"mqid":4294967295}
+'@
+        $p = InModuleScope MyWebApi -Parameters @{ json = $json } {
+            ConvertTo-MyWebApiRealtimePayload -Method 'StreamUserUpdates' -Json $json
+        }
+        $p.PSObject.Properties.Name | Should -Be @('kind', 'login', 'group', 'name', 'country', 'leverage', 'balance',
+            'credit', 'enabled', 'readOnly', 'regDate', 'lastDate', 'email', 'phone', 'comment', 'enableFlags',
+            'enableChangePassword', 'enableOtp', 'enableReserved', 'timeStamp', 'city', 'state', 'zipCode', 'address',
+            'leadSource', 'id', 'status', 'agentAccount', 'lastIp', 'prevMonthBalance', 'prevBalance', 'interestRate',
+            'taxes', 'prevMonthEquity', 'prevEquity', 'reserved2', 'sendReports', 'userColor', 'unused', 'password',
+            'passwordInvestor', 'passwordPhone', 'otpSecret', 'apiData', 'secureReserved', 'mqid')
+        $p.kind | Should -Be 'Updated'
+        # credentials are delivered as the server sent them, in their Base64 form, never masked
+        $p.password | Should -BeExactly 'cGFzc3dvcmQ='
+        $p.passwordInvestor | Should -BeExactly 'aW52ZXN0b3I='
+        $p.passwordPhone | Should -BeExactly '1234'
+        $p.otpSecret | Should -BeExactly 'b3RwLXNlY3JldA=='
+        $p.apiData | Should -BeExactly 'AQID'
+        $p.unused | Should -BeExactly 'AAAA'
+        $p.secureReserved | Should -BeExactly 'c2VjcmV0'
+        $p.enableReserved | Should -Be @(7, 8)
+        # the three flag fields are raw integers on the wire (0/other, the server also reports values
+        # above 1 and negative ones), not booleans
+        $p.enableChangePassword | Should -Be 3
+        $p.enableOtp | Should -Be -1
+        $p.sendReports | Should -Be 0
+        ($p.enableChangePassword -is [bool]) | Should -BeFalse
+        ($p.enableOtp -is [bool]) | Should -BeFalse
+        ($p.sendReports -is [bool]) | Should -BeFalse
+        # reserved2 is the platform's sixteen raw bytes, Base64 on the wire
+        $p.reserved2 | Should -BeExactly 'AAECAwQFBgcICQoLDA0ODw=='
+        ([Convert]::FromBase64String($p.reserved2)).Length | Should -Be 16
+        $p.lastIp | Should -Be 16909060
+        $p.mqid | Should -Be 4294967295
+        # a free-text field that names a region must not be read as an enum or a date
+        $p.state | Should -BeExactly 'Andalucia'
+        $p.id | Should -BeExactly 'A-000123'
+    }
+
+    It 'keeps the MT4 symbol session calendar and names the config enums' {
+        $sessions = @()
+        for ($day = 0; $day -lt 7; $day++) {
+            $sessions += @{
+                dayOfWeek      = $day
+                quoteOvernight = 0
+                tradeOvernight = 1
+                reserved       = @(0, 0)
+                quote          = @(@{ openHour = 0; openMinute = 0; closeHour = 23; closeMinute = 59 },
+                                   @{ openHour = 0; openMinute = 0; closeHour = 0; closeMinute = 0 })
+                trade          = @(@{ openHour = 1; openMinute = 5; closeHour = 22; closeMinute = 55 })
+            }
+        }
+        $record = [ordered]@{
+            kind = 2; symbol = 'EURUSD'; description = 'Euro vs US Dollar'; currency = 'USD'; digits = 5
+            tradeMode = 2; spread = 12; stopsLevel = 30; freezeLevel = 10; contractSize = 100000
+            tickValue = 1; tickSize = 0.00001; marginInitial = 0.5; marginMaintenance = 0.25; source = 'synthetic'
+            type = 1; backgroundColor = 16777215; count = 4711; countOriginal = 4700; realtime = 1
+            starting = '2026-01-01T00:00:00'; expiration = '2027-01-01T00:00:00'
+            profitCalculationMode = 1; profitReserved = 0; filter = 0; filterCounter = 0; filterLimit = 0
+            filterSmoothing = 0; filterReserved = 0.5; logging = 0; spreadBalance = 0; symbolExecMode = 2
+            swapEnable = 1; swapType = 3; swapLong = -1.5; swapShort = 0.75; swapRollover3Days = 3
+            gtcMode = 1; marginCalculationMode = 4; marginHedged = 0.5; marginDivider = 1; percentage = 0
+            point = 0.00001; multiply = 1; bidTickValue = 1; askTickValue = 1; longOnly = 0; instantMaxVolume = 0
+            marginCurrency = 'USD'; marginHedgedStrong = 0; valueDate = '2026-12-14T00:00:00'; quotesDelay = 0
+            swapOpenPrice = 0; swapVariationMargin = 0; sessions = $sessions; unused = @(0, 0); externalUnused = @(0)
+        }
+        $p = InModuleScope MyWebApi -Parameters @{ json = ($record | ConvertTo-Json -Depth 10 -Compress) } {
+            ConvertTo-MyWebApiRealtimePayload -Method 'StreamSymbolUpdates' -Json $json
+        }
+        $p.tradeMode | Should -Be 'Full'
+        $p.profitCalculationMode | Should -Be 'CFD'
+        $p.symbolExecMode | Should -Be 'Market'
+        $p.swapType | Should -Be 'MarginCurrency'
+        $p.gtcMode | Should -Be 'GTC'
+        $p.marginCalculationMode | Should -Be 'CFDLeverage'
+        $p.sessions.Count | Should -Be 7
+        $p.sessions[0].quoteOvernight | Should -Be 0
+        $p.sessions[0].tradeOvernight | Should -Be 1
+        $p.sessions[0].quote[1].closeHour | Should -Be 0
+        $p.sessions[6].trade[0].openHour | Should -Be 1
+        $p.sessions[6].trade[0].openMinute | Should -Be 5
+        $p.sessions[6].trade[0].closeMinute | Should -Be 55
+        $p.sessions[3].reserved | Should -Be @(0, 0)
+        $p.count | Should -Be 4711
+    }
+
+    It 'keeps the MT5 symbol session calendar nested two levels deep' {
+        $days = @(
+            @{ open = 0; openHours = 0; openMinutes = 0; close = 0; closeHours = 0; closeMinutes = 0 },
+            @{ open = 60; openHours = 1; openMinutes = 0; close = 1439; closeHours = 23; closeMinutes = 59 }
+        )
+        # Two windows per open day: a one-element list would serialize as a bare object, and the
+        # server always keeps the positional layout of its own session slots.
+        $calendar = @($days, @(), @(), @(), @(), @(), $days)
+        $json = @{
+            kind = 'Updated'; symbol = 'EURUSD'; path = 'Forex\\EURUSD'; digits = 5; tradeMode = 'Full'
+            volumeMinExt = 100000; volumeStepExt = 100000; marginRateInitial = @{ forex = 0.5; cfd = 1.25 }
+            marginRateMaintenance = @{ forex = 0.25 }
+            sessionQuote = $calendar
+            sessionTrade = @($days, @(), @(), @(), @(), @(), $days)
+            swapRateSunday = 0; swapRateSaturday = 0
+        } | ConvertTo-Json -Depth 10 -Compress
+        $p = InModuleScope MyWebApi -Parameters @{ json = $json } {
+            ConvertTo-MyWebApiRealtimePayload -Method 'OnSymbol' -Json $json
+        }
+        $p.sessionQuote.Count | Should -Be 7
+        $p.sessionQuote[0][1].openMinutes | Should -Be 0
+        $p.sessionQuote[0][1].closeMinutes | Should -Be 59
+        $p.sessionQuote[0][1].close | Should -Be 1439
+        $p.sessionQuote[1].Count | Should -Be 0
+        $p.sessionTrade[6][1].openHours | Should -Be 1
+        $p.marginRateInitial.forex | Should -Be 0.5
+        $p.marginRateInitial.cfd | Should -Be 1.25
+        $p.marginRateMaintenance.forex | Should -Be 0.25
+        $p.volumeMinExt | Should -Be 100000
+        $p.kind | Should -Be 'Updated'
+    }
+
+    It 'keeps MT5 identifiers above 2^53 and the account credentials' {
+        $t = New-TestSink -Handlers @('OnUser', 'OnDeal')
+        $rt = [pscustomobject]@{ Sink = $t.Sink; Session = $null }
+        $t.Server.Link(0).Push('OnUser', '{"kind":"Added","login":9007199254740993,"group":"demo","name":"Synthetic",' +
+            '"rights":"Trader, Manager","phonePassword":"4321","otpSecret":"c3ludGhldGljLW90cA==",' +
+            '"account":"EXT-0001","id":"A-1","mqid":"SyntheticMQ","balance":1000.25}')
+        $t.Server.Link(0).Push('OnDeal', '{"kind":"Updated","deal":18446744073709551615,"order":9007199254740995,' +
+            '"login":9007199254740993,"volumeExt":18014398509481984,"price":1.12345,"comment":"synthetic"}')
+        $out = @(Receive-MT5Realtime -Connection $rt -TimeoutSeconds 1)
+        $user = $out | Where-Object Method -eq 'OnUser'
+        $deal = $out | Where-Object Method -eq 'OnDeal'
+        $user.Payload.login | Should -Be ([bigint]9007199254740993)
+        $user.Payload.phonePassword | Should -BeExactly '4321'
+        $user.Payload.otpSecret | Should -BeExactly 'c3ludGhldGljLW90cA=='
+        $user.Payload.rights | Should -BeExactly 'Trader, Manager'
+        $user.Payload.account | Should -BeExactly 'EXT-0001'
+        $user.Payload.mqid | Should -BeExactly 'SyntheticMQ'
+        $deal.Payload.deal | Should -Be ([bigint]18446744073709551615)
+        $deal.Payload.order | Should -Be ([bigint]9007199254740995)
+        $deal.Payload.volumeExt | Should -Be ([bigint]18014398509481984)
+        $deal.Payload.kind | Should -Be 'Updated'
+        $t.Sink.Dispose()
+    }
+
+    It 'passes the MT5 apiData records through as sent, bits included' {
+        $t = New-TestSink -Handlers @('OnUser', 'OnOrder', 'OnDeal', 'OnPosition')
+        $rt = [pscustomobject]@{ Sink = $t.Sink; Session = $null }
+        # The native record limits id to 1..15 and appId to 1..4095; the whole 64-bit range lives in bits.
+        $api = '[{"appId":7,"id":1,"bits":"0123456789abcdef"},{"appId":4095,"id":15,"bits":"ffffffffffffffff"}]'
+        foreach ($method in 'OnUser', 'OnOrder', 'OnDeal', 'OnPosition') {
+            $t.Server.Link(0).Push($method, '{"kind":"Updated","login":900100,"apiData":' + $api + '}')
+        }
+        $t.Server.Link(0).Push('OnDeal', '{"kind":"Deleted","deal":1,"apiData":null}')
+        $out = @(Receive-MT5Realtime -Connection $rt -TimeoutSeconds 1)
+        foreach ($method in 'OnUser', 'OnOrder', 'OnDeal', 'OnPosition') {
+            $api = ($out | Where-Object Method -eq $method | Select-Object -First 1).Payload.apiData
+            $api.Count | Should -Be 2
+            $api[0].appId | Should -Be 7
+            $api[0].id | Should -Be 1
+            # the bits are a 64-bit value written as 16 lowercase hex digits and must stay that exact text
+            $api[0].bits | Should -BeExactly '0123456789abcdef'
+            ($api[0].bits -is [string]) | Should -BeTrue
+            $api[1].appId | Should -Be 4095
+            $api[1].id | Should -Be 15
+            $api[1].bits | Should -BeExactly 'ffffffffffffffff'
+            $api[1].bits.Length | Should -Be 16
+        }
+        @($out | Where-Object { $_.Method -eq 'OnDeal' -and $null -eq $_.Payload.apiData }).Count | Should -Be 1
+        $t.Sink.Dispose()
+    }
+
+    It 'passes the MT5 tick reserved block through unchanged' {
+        $t = New-TestSink -Handlers @('OnTick')
+        $rt = [pscustomobject]@{ Sink = $t.Sink; Session = $null }
+        $reserved = @(1) + @(2..25) + @(4294967295)
+        $t.Server.Link(0).Push('OnTick', '{"symbol":"EURUSD","bid":1.1,"ask":1.2,"last":1.15,' +
+            '"lastTime":"2026-12-15T10:00:00","volumeExt":18014398509481984,"flags":"Bid, Ask","reserved":' +
+            ($reserved | ConvertTo-Json -Compress) + '}')
+        $payload = (@(Receive-MT5Realtime -Connection $rt -TimeoutSeconds 1) | Where-Object Method -eq 'OnTick').Payload
+        $payload.reserved.Count | Should -Be 26
+        $payload.reserved[0] | Should -Be 1
+        $payload.reserved[3] | Should -Be 4
+        $payload.reserved[25] | Should -Be 4294967295
+        $payload.reserved | Should -Be $reserved
+        $payload.volumeExt | Should -Be ([bigint]18014398509481984)
+        $t.Sink.Dispose()
+    }
+
+    It 'keeps the alignment block of every MT4 session window' {
+        $align = @(1, -1, 32767, -32768, 7, 42, 300)
+        $other = @(11, 12, 13, 14, 15, 16, 17)
+        $windows = @(
+            @{ openHour = 0; openMinute = 0; closeHour = 23; closeMinute = 59; align = $align },
+            @{ openHour = 1; openMinute = 5; closeHour = 22; closeMinute = 55; align = $other }
+        )
+        $record = [ordered]@{
+            kind = 'Updated'; symbol = 'EURUSD'; digits = 5; tradeMode = 'Full'
+            sessions = @(
+                @{ dayOfWeek = 0; quoteOvernight = 0; tradeOvernight = 0; reserved = @(0, 0); quote = $windows; trade = $windows },
+                @{ dayOfWeek = 1; quoteOvernight = 0; tradeOvernight = 0; reserved = @(0, 0); quote = $windows; trade = $windows }
+            )
+        }
+        $p = InModuleScope MyWebApi -Parameters @{ json = ($record | ConvertTo-Json -Depth 10 -Compress) } {
+            ConvertTo-MyWebApiRealtimePayload -Method 'StreamSymbolUpdates' -Json $json
+        }
+        $p.sessions[0].quote[0].align.Count | Should -Be 7
+        $p.sessions[0].quote[0].align | Should -Be $align
+        $p.sessions[0].quote[0].align[1] | Should -Be -1
+        $p.sessions[0].quote[0].align[2] | Should -Be 32767
+        $p.sessions[0].quote[0].align[3] | Should -Be -32768
+        $p.sessions[0].trade[1].align | Should -Be $other
+        $p.sessions[1].quote[0].closeMinute | Should -Be 59
+        $p.sessions[1].trade[1].align[6] | Should -Be 17
+    }
+
+    It 'passes the MT5 user external accounts and per-account limits through unchanged' {
+        $t = New-TestSink -Handlers @('OnUser')
+        $rt = [pscustomobject]@{ Sink = $t.Sink; Session = $null }
+        $t.Server.Link(0).Push('OnUser', '{"kind":"Updated","login":900100,"group":"demo",' +
+            '"externalAccounts":[{"gatewayId":"18446744073709551615","account":"EXT-0000000000000001"},' +
+            '{"gatewayId":"7","account":" Opaque Account 2 "}],"visitorID":"18446744073709551615",' +
+            '"limitOrders":25,"limitPositionsValue":100000.5,"apiData":null}')
+        $t.Server.Link(0).Push('OnUser', '{"kind":"Updated","login":900101,"group":"demo","externalAccounts":null,' +
+            '"visitorID":"0","limitOrders":0,"limitPositionsValue":0}')
+        $out = @(Receive-MT5Realtime -Connection $rt -TimeoutSeconds 1 | Where-Object Method -eq 'OnUser')
+        $linked = $out[0].Payload
+        $linked.externalAccounts.Count | Should -Be 2
+        # gatewayId is a decimal string: the whole 64-bit range must survive as that exact text
+        $linked.externalAccounts[0].gatewayId | Should -BeExactly '18446744073709551615'
+        ($linked.externalAccounts[0].gatewayId -is [string]) | Should -BeTrue
+        $linked.externalAccounts[0].account | Should -BeExactly 'EXT-0000000000000001'
+        $linked.externalAccounts[1].gatewayId | Should -BeExactly '7'
+        # the account string is opaque: not trimmed, validated or parsed
+        $linked.externalAccounts[1].account | Should -BeExactly ' Opaque Account 2 '
+        # visitorID is a decimal string too: the whole unsigned 64-bit range without the precision
+        # a JSON number loses in JavaScript
+        $linked.visitorID | Should -BeExactly '18446744073709551615'
+        ($linked.visitorID -is [string]) | Should -BeTrue
+        $linked.limitOrders | Should -Be 25
+        $linked.limitPositionsValue | Should -Be 100000.5
+        $out[1].Payload.visitorID | Should -BeExactly '0'
+        $null -eq $out[1].Payload.externalAccounts | Should -BeTrue
+        $t.Sink.Dispose()
+    }
+
+    It 'returns a record nested deeper than twenty levels instead of ending the stream' {
+        $json = '{"symbol":"EURUSD","sessions":' + ('[' * 25) + '{"open":15,"close":1439}' + (']' * 25) + '}'
+        $p = InModuleScope MyWebApi -Parameters @{ json = $json } {
+            ConvertTo-MyWebApiRealtimePayload -Method 'OnSymbol' -Json $json
+        }
+        $node = $p.sessions
+        while ($node -is [System.Array]) { $node = $node[0] }
+        $node.open | Should -Be 15
+        $node.close | Should -Be 1439
     }
 }
