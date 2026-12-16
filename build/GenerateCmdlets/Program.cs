@@ -145,12 +145,27 @@ for (int idx = 0; idx < collected.Count; idx++)
             ? $"        Default for this operation: {Num(defaultSeconds)} s{(timeout.Kind is { } kind ? $" ({kind})" : "")}."
             : "        Default: the server's default for this operation.");
         sb.AppendLine("        Overrides the session default set with Connect-MyWebApi -RequestTimeout.");
-        // The server treats reads and reports as safe to repeat, everything else that started as
-        // an unknown outcome; without a documented kind, fall back to the HTTP method.
-        bool timeoutIsSafe = timeout.Kind is { } k ? k is "read" or "history or report" : !isMutating;
-        sb.AppendLine(!timeoutIsSafe
-            ? "        When the platform does not answer in time the error code is OutcomeUnknown: the change may still be applied, so check the result or repeat with the same -IdempotencyKey instead of repeating blindly."
-            : "        When the platform does not answer in time the error code is Timeout: nothing was changed and the request is safe to repeat.");
+        // The server's own "Timeout:" sentence in the operation description wins over the header's
+        // kind label. Many operations document both outcomes: X-Request-Outcome: not-started means
+        // the call never reached the trade server and is safe to repeat, unknown means it had
+        // started and may still complete or may have consumed what it read. Without that sentence
+        // the server treats reads and reports as safe to repeat, everything else as an unknown
+        // outcome; without a documented kind, fall back to the HTTP method.
+        bool unknownOutcome = timeout.DocumentedUnknown
+                              ?? (timeout.Kind is { } k ? !(k is "read" or "history or report") : isMutating);
+        bool notStartedOutcome = timeout.DocumentedNotStarted;
+        string timeoutHelp;
+        if (unknownOutcome && notStartedOutcome)
+            timeoutHelp = isMutating
+                ? "        When the platform does not answer in time the error code is OutcomeUnknown for X-Request-Outcome: unknown (the change may still be applied: check the result or repeat with the same -IdempotencyKey instead of repeating blindly) and Timeout for X-Request-Outcome: not-started (the request never reached the platform, nothing was changed and it is safe to repeat)."
+                : "        When the platform does not answer in time the error code is OutcomeUnknown for X-Request-Outcome: unknown (the operation may still be completed or may have consumed what it read: check the result before repeating it) and Timeout for X-Request-Outcome: not-started (nothing was changed and it is safe to repeat).";
+        else if (unknownOutcome)
+            timeoutHelp = isMutating
+                ? "        When the platform does not answer in time the error code is OutcomeUnknown: the change may still be applied, so check the result or repeat with the same -IdempotencyKey instead of repeating blindly."
+                : "        When the platform does not answer in time the error code is OutcomeUnknown: the operation may still be completed, so check the result before repeating it.";
+        else
+            timeoutHelp = "        When the platform does not answer in time the error code is Timeout: nothing was changed and the request is safe to repeat.";
+        sb.AppendLine(timeoutHelp);
         sb.AppendLine("    #>");
 
         string cmdletBinding = isMutating
@@ -315,7 +330,7 @@ static string Num(double v) => v.ToString("0.###", CultureInfo.InvariantCulture)
 // description ("... Default for this operation: 5 s (trade operation) ..."). The current spec
 // annotates every operation; one it does not annotate still gets the parameter with the
 // server-wide range 1-300 and no known default -- the server applies its own.
-static (double Min, double Max, double? Default, string? Kind) ReadRequestTimeout(JsonElement op)
+static (double Min, double Max, double? Default, string? Kind, bool? DocumentedUnknown, bool DocumentedNotStarted) ReadRequestTimeout(JsonElement op)
 {
     double min = 1, max = 300;
     double? def = null;
@@ -339,7 +354,27 @@ static (double Min, double Max, double? Default, string? Kind) ReadRequestTimeou
             }
         }
     }
-    return (min, max, def, kind);
+    // The operation description publishes its own timeout consequence ("When the trade server
+    // does not answer in time: ..."), which is authoritative when it names an unknown outcome.
+    bool? documentedUnknown = null;
+    bool documentedNotStarted = false;
+    if (op.TryGetProperty("description", out var opDescription) && opDescription.ValueKind == JsonValueKind.String)
+    {
+        var text = opDescription.GetString() ?? "";
+        var at = text.IndexOf("does not answer in time", StringComparison.OrdinalIgnoreCase);
+        if (at >= 0)
+        {
+            var tail = text[at..];
+            documentedNotStarted = tail.Contains("not-started", StringComparison.OrdinalIgnoreCase);
+            if (tail.Contains("X-Request-Outcome: unknown", StringComparison.OrdinalIgnoreCase) ||
+                tail.Contains("may still be completed", StringComparison.OrdinalIgnoreCase) ||
+                tail.Contains("may still be applied", StringComparison.OrdinalIgnoreCase))
+                documentedUnknown = true;
+            else if (tail.Contains("nothing was changed", StringComparison.OrdinalIgnoreCase))
+                documentedUnknown = false;
+        }
+    }
+    return (min, max, def, kind, documentedUnknown, documentedNotStarted);
 }
 
 // Maps an OpenAPI query-parameter schema to a PowerShell type annotation (incl. brackets) and

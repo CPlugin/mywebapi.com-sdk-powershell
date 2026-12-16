@@ -3,11 +3,17 @@ function Receive-MT4Realtime {
     .DESCRIPTION
         Returns payloads made with Register-MT4Realtime as objects with Method and Payload
         properties; batched ticks arrive as Method OnTicksBatch with a payload of symbol and
-        ticks. The connection state arrives as Method OnMT4ConnectionStatus. Enum fields are returned by
-        name (the server may send numbers; both are accepted): kind of StreamTrades, StreamUserUpdates
-        and StreamSymbolUpdates, cmd of StreamTrades, tradeMode of StreamSymbolUpdates, and
-        controllingType and levelType of StreamMarginCallUpdates and of each record of OnMarginUpdate,
-        kind and tradeMode of OnSymbolUpdate, and type of OnOnlineUpdate. An unknown value is returned as it arrived.
+        ticks. The connection state arrives as Method OnMT4ConnectionStatus. A payload is the trade
+        server's record in full, in its own casing and JSON form: the account record of
+        StreamUserUpdates carries its credentials, byte fields are Base64 text (convReserv of
+        StreamTrades, unused and apiData of the account record) and the symbol record carries its
+        session calendar as a list of weekdays, each holding a list of open/close windows.
+        Enum fields are returned by name (the server may send numbers; both are accepted): kind of
+        StreamTrades, StreamUserUpdates and StreamSymbolUpdates, cmd, state, reason and
+        activationType of StreamTrades, tradeMode, profitCalculationMode, symbolExecMode, swapType,
+        gtcMode and marginCalculationMode of the symbol records, and controllingType and levelType
+        of StreamMarginCallUpdates and of each record of OnMarginUpdate, kind and tradeMode of
+        OnSymbolUpdate, and type of OnOnlineUpdate. An unknown value is returned as it arrived.
         Status items: besides the hub's own events the output carries Reconnecting (payload
         attempt, delayMilliseconds, error), Reconnected (attempt, generation), ResubscribeFailed
         (method, arguments, error: the server refused one repeated subscription), ItemsDropped

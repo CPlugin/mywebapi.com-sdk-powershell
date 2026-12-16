@@ -1,4 +1,4 @@
-Describe 'Generated cmdlets' {
+﻿Describe 'Generated cmdlets' {
     BeforeAll {
         $pub = "$PSScriptRoot/../src/MyWebApi/Public"
     }
@@ -14,6 +14,28 @@ Describe 'Generated cmdlets' {
         $operations | Should -BeGreaterThan 0
         @(Get-ChildItem "$pub/MT4","$pub/MT5" -Filter *.ps1 -Recurse).Count | Should -Be $operations
     }
+    It 'follows the timeout outcomes the operation description publishes' {
+        $pub = "$PSScriptRoot/../src/MyWebApi/Public"
+        # These two reads drain a session on the server, so a timeout can be unknown or
+        # not-started; the generator must take both from the description instead of the label.
+        foreach ($file in 'MT4/Get-MT4UsersSyncRead.ps1', 'MT4/Get-MT4TradesSyncRead.ps1') {
+            $text = Get-Content "$pub/$file" -Raw
+            $text | Should -Match 'OutcomeUnknown for X-Request-Outcome: unknown'
+            $text | Should -Match 'Timeout for X-Request-Outcome: not-started'
+            $text | Should -Match 'may have consumed what it read'
+        }
+        # A write documents the same two outcomes, with the change wording.
+        $trade = Get-Content "$pub/MT4/Invoke-MT4TradeTransaction.ps1" -Raw
+        $trade | Should -Match 'OutcomeUnknown for X-Request-Outcome: unknown'
+        $trade | Should -Match 'the change may still be applied'
+        $trade | Should -Match 'Timeout for X-Request-Outcome: not-started'
+        $trade | Should -Match 'nothing was changed and it is safe to repeat'
+        # An ordinary read documents only the safe outcome.
+        $read = Get-Content "$pub/MT4/Get-MT4UserRecordGet.ps1" -Raw
+        $read | Should -Match 'error code is Timeout'
+        $read | Should -Not -Match 'OutcomeUnknown'
+    }
+
     It 'emits the MT5 history cmdlets' {
         Test-Path "$pub/MT5/Get-MT5ChartRequest.ps1" | Should -BeTrue
         Test-Path "$pub/MT5/Get-MT5TicksHistory.ps1" | Should -BeTrue

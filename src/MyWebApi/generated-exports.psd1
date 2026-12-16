@@ -123,6 +123,7 @@
     'Get-MT5GroupGet',
     'Get-MT5GroupRequest',
     'Get-MT5GroupRequestArray',
+    'Get-MT5GroupSymbols',
     'Get-MT5HistoryRequest',
     'Get-MT5HistoryRequestByGroup',
     'Get-MT5HistoryRequestByGroupSymbol',

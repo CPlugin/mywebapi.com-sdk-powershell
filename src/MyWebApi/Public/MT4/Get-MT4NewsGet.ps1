@@ -1,7 +1,7 @@
 function Get-MT4NewsGet {
     <#
     .SYNOPSIS
-        List news headers
+        List news topics
     .PARAMETER RequestTimeout
         How long the server waits for the trading platform, in seconds (1-300).
         Default for this operation: 10 s (read).

@@ -168,11 +168,11 @@ When the platform does not answer in time, the cmdlet throws a terminating error
 
 | Code | Outcome | Meaning | What to do |
 |------|---------|---------|------------|
-| `Timeout` | `timeout` | A read did not finish in time. Nothing was changed. | Safe to repeat; allow more time with `-RequestTimeout`. |
+| `Timeout` | `not-started` | The call never reached the trade platform, read or write. Nothing was changed. | Safe to repeat; allow more time with `-RequestTimeout`. |
 | `OutcomeUnknown` | `unknown` | A trade or change did not finish in time and **may still be applied**. | Never repeat blindly. Repeat with the **same** `-IdempotencyKey` to get the original result, or check the result first. |
 | `OutcomeUnknown` | `in-progress` | A request with the same `Idempotency-Key` is still running; this repeat was not executed. | Repeat later with the same key. |
 | `Busy` | `not-started` | Refused before it reached the platform. Nothing was changed. | Safe to repeat after a short pause. |
-| `Validation` | — | HTTP 400/422, e.g. a malformed request or a timeout outside 1–300 s. | Fix the request. |
+| `Validation` | — | HTTP 400/422, e.g. a malformed request or a timeout outside 1–300 s. A 422 also reports an `Idempotency-Key` that was reused with a different request, one bound to another caller, or a key state the server cannot resolve, and the original change may already have been applied. | For 400: fix the request. For 422: check the result of the original request or the server state before repeating; nothing is retried automatically. |
 | `Forbidden` | — | HTTP 401/403: the credential lacks the right the operation needs. Nothing was changed. | Use a credential with that right. |
 | `NotFound` | — | HTTP 404: the object does not exist or is not visible to this credential. Nothing was changed. | Check the identifier. |
 | `Internal` | — | Any other non-2xx status (for example a 5xx from the host or a proxy). | A read is safe to repeat later; for a change, check its result first. |
@@ -264,7 +264,9 @@ The SDK reconnects, re-subscribes and resumes; the server does not replay events
 
 A lost connection is re-opened automatically (after 0 s, 2 s, 10 s, 30 s, then every 30 s until `Disconnect-*Realtime`), each time with a fresh access token. The subscriptions you made with `Register-*Realtime` are repeated on the new connection and the server streams are re-opened, so `Receive-*Realtime` keeps returning events without any action from you. Pass `-NoReconnect` to `Connect-*Realtime` to turn this off.
 
-Enum values in the payloads (`kind`, `cmd`, `tradeMode`, `controllingType`, `levelType`) arrive by name; numbers from older servers are accepted too and shown as names.
+Payloads are the trade server's records in full: every field the event carries reaches you, in the server's own casing and JSON form. Credentials travel with the account record (`password`, `passwordInvestor`, `otpSecret`, `phonePassword`, `secureReserved` and the other binary fields), byte fields are Base64 text (`convReserv`, `reserved2`, `unused`, `apiData`) and the symbol session calendar is a list of weekdays, each holding a list of open/close windows (`sessions` on MT4, `sessionQuote`/`sessionTrade` on MT5). The reserved blocks arrive too, exactly as the trade server stores them: `reserved` (26 words) of every MT5 tick, `align` (7 words) of every MT4 session window, and the reserved words of the MT4 user and symbol records. Values the contract publishes as text stay text: `gatewayId` of `externalAccounts` and `visitorID` of the account record are decimal strings that carry the whole unsigned 64-bit range, `bits` of `apiData` is 16 lowercase hexadecimal digits, and an account number in an external system is not trimmed or interpreted.
+
+Enum values arrive by name; numbers from older servers are accepted too and shown as names: MT4 `kind` of `StreamTrades`, `StreamUserUpdates`, `StreamSymbolUpdates` and `OnSymbolUpdate`, `cmd`, `state`, `reason` and `activationType` of `StreamTrades`, `tradeMode`, `profitCalculationMode`, `symbolExecMode`, `swapType`, `gtcMode` and `marginCalculationMode` of the symbol records, `controllingType` and `levelType` of the margin records, and `type` of `OnOnlineUpdate`; MT5 `kind` of `OnUser`, `OnDeal`, `OnOrder`, `OnPosition` and `OnSymbol`. A value that is not known (an unknown name, a number that is not a member) is returned as it arrived, so a newer server never breaks the stream. Free-text fields are never read as enums: an account `state` stays the region name the server stored.
 
 Besides the hub events, `Receive-*Realtime` returns status items you can react to:
 
