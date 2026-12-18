@@ -408,6 +408,10 @@ static (double Min, double Max, double? Default, string? Kind, bool? DocumentedU
     return (min, max, def, kind, documentedUnknown, documentedNotStarted);
 }
 
+// 64-bit integers (int64, and uint64 for logins, tickets and other platform ids) stay [long] so the public
+// parameter types do not change; a uint64 value above Int64.MaxValue is not a login or ticket id.
+static bool IsWideInteger(string? format) => format is "int64" or "uint64";
+
 // Maps an OpenAPI query-parameter schema to a PowerShell type annotation (incl. brackets) and
 // whether it should be a [switch] rather than a bound value. Anything without a recognizable
 // "type" (plain string, date-time strings, $ref/allOf enums, or a missing schema) falls back to
@@ -425,14 +429,14 @@ static (string TypeAnnotation, bool IsSwitch) MapQueryParamType(JsonElement sche
         {
             string? itemType = items.TryGetProperty("type", out var it) ? it.GetString() : null;
             string? itemFormat = items.TryGetProperty("format", out var itf) ? itf.GetString() : null;
-            if (itemType == "integer") elem = itemFormat == "int64" ? "long" : "int";
+            if (itemType == "integer") elem = IsWideInteger(itemFormat) ? "long" : "int";
         }
         return ($"[{elem}[]]", false);
     }
 
     return type switch
     {
-        "integer" => (format == "int64" ? "[long]" : "[int]", false),
+        "integer" => (IsWideInteger(format) ? "[long]" : "[int]", false),
         "number" => ("[double]", false),
         "boolean" => ("[switch]", true),
         _ => ("[string]", false),

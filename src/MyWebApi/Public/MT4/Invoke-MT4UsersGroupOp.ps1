@@ -3,7 +3,7 @@ function Invoke-MT4UsersGroupOp {
     .SYNOPSIS
         Bulk account operation
     .PARAMETER Body
-        Operation envelope (Command, NewGroup/Leverage, Logins).
+        Operation envelope (Command, NewGroup/Leverage, Logins). At most 1000 logins per request; for the `Leverage` command the leverage must be greater than 0.
         Pass any value that ConvertTo-Json can serialize (a hashtable or [pscustomobject] for an object).
     .PARAMETER Mt4TextEncoding
         Text encoding of the 8-bit strings this call reads and writes, for example windows-1251 or utf-8, sent as the X-MT4-Text-Encoding header.

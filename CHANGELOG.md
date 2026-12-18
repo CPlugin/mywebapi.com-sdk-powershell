@@ -2,6 +2,21 @@
 
 All notable changes to the `MyWebApi` PowerShell module. The module follows [semver](https://semver.org/); while it is at `0.x`, a minor release may contain breaking changes.
 
+## [0.12.0] - 2026-12-18
+
+Regenerated from the WebAPI v2 specification of 18.12.2026 (the same 453 paths and 456 generated cmdlets; 469 exported functions).
+
+### Added
+
+- `-Currency` on `Get-MT5ExposureGet`, `Get-MT5ExposureGetAll`, `Get-MT5SummaryGet` and `Get-MT5SummaryGetAll`: the currency the report is expressed in, for example `Get-MT5ExposureGetAll -Currency EUR`. Without it the manager's current currency is used, as before.
+- The MT5 exposure and summary records returned by these calls carry a `currency` field naming the currency of the figures.
+
+### Changed
+
+- The specification now describes 64-bit identifiers (logins, tickets, deal and order ids and similar) as unsigned 64-bit integers. Parameters that take them stay `[long]` or `[long[]]`, so no script needs a change; a value is a positive number that fits a signed 64-bit integer.
+- The specification describes bearer-token authentication in its standard form. The module still obtains the token by client credentials and sends `Authorization: Bearer <token>` exactly as before; sign-in is unchanged.
+- Descriptions are refreshed: a request carries at most 1,000 identifiers, every paged v2 answer carries `meta.paging`, an MT4 user record update answers `Conflict` when the record changed in the meantime, and the report currency is explained. `Invoke-MT5LicenseCheck` now documents a 10 s default timeout for a read (it was described as a 15 s change).
+
 ## [0.11.0] - 2026-12-18
 
 Regenerated from the WebAPI v2 specification of 18.12.2026 (the same 453 paths and 456 generated cmdlets; 469 exported functions). MT4 v2 calls can now choose the text encoding of the 8-bit strings they read and write.

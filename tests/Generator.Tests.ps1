@@ -14,6 +14,17 @@
         $operations | Should -BeGreaterThan 0
         @(Get-ChildItem "$pub/MT4","$pub/MT5" -Filter *.ps1 -Recurse).Count | Should -Be $operations
     }
+    It 'exposes -Currency on the four MT5 exposure and summary reads and sends it as the currency query value' {
+        foreach ($name in 'Get-MT5ExposureGet', 'Get-MT5ExposureGetAll', 'Get-MT5SummaryGet', 'Get-MT5SummaryGetAll') {
+            $text = Get-Content "$pub/MT5/$name.ps1" -Raw
+            $text | Should -Match '\[string\] \$Currency'
+            $text | Should -Match "\`$q\['currency'\] = \`$Currency"
+        }
+    }
+    It 'maps 64-bit unsigned identifiers (uint64) to [long] like int64, so public parameter types do not change' {
+        $text = Get-Content "$pub/MT5/Get-MT5DealRequestByLogins.ps1" -Raw
+        $text | Should -Match '\[long\[\]\] \$Logins'
+    }
     It 'follows the timeout outcomes the operation description publishes' {
         $pub = "$PSScriptRoot/../src/MyWebApi/Public"
         # These two reads drain a session on the server, so a timeout can be unknown or
