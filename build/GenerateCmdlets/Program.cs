@@ -25,11 +25,14 @@ var reservedParamNames = new HashSet<string>(StringComparer.Ordinal) {
 // Parameters every generated cmdlet declares itself. A query param whose PascalCased name would
 // collide with one of these gets the same "Query" suffix as a reserved common-parameter name.
 var generatorOwnedParamNames = new HashSet<string>(StringComparer.Ordinal) {
-    "Connection", "TradePlatform", "All", "Body", "CacheId", "CacheTimeout", "IdempotencyKey", "RequestTimeout",
+    "Connection", "TradePlatform", "All", "Body", "CacheId", "CacheTimeout", "IdempotencyKey", "RequestTimeout", "Mt4TextEncoding",
 };
 // Header through which the server takes a per-request timeout (seconds). The spec documents it,
 // with the operation's default and the accepted range, on every trade-platform operation.
 const string requestTimeoutHeader = "X-Request-Timeout";
+// Header through which an MT4 v2 call names the text encoding of its 8-bit strings. Only the operations
+// that document it get the -Mt4TextEncoding parameter and the session default; MT5 and v1 never do.
+const string mt4TextEncodingHeader = "X-MT4-Text-Encoding";
 var knownUnmappedMethods = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "head", "options", "trace" };
 
 using var doc = JsonDocument.Parse(File.ReadAllText(specPath));
@@ -122,6 +125,7 @@ for (int idx = 0; idx < collected.Count; idx++)
         bool destructive = tags.Any(x => x.Contains("(destructive)"));
         string summary = op.TryGetProperty("summary", out var s) ? (s.GetString() ?? "") : "";
         var timeout = ReadRequestTimeout(op);
+        var mt4Encoding = ReadHeaderDescription(op, mt4TextEncodingHeader);
         var body = ReadRequestBody(op);
 
         var sb = new StringBuilder();
@@ -138,6 +142,14 @@ for (int idx = 0; idx < collected.Count; idx++)
             sb.AppendLine(body.IsObject
                 ? "        Pass a hashtable or [pscustomobject]; it is sent as a JSON object."
                 : "        Pass any value that ConvertTo-Json can serialize (a hashtable or [pscustomobject] for an object).");
+        }
+        if (mt4Encoding is not null)
+        {
+            sb.AppendLine("    .PARAMETER Mt4TextEncoding");
+            sb.AppendLine("        Text encoding of the 8-bit strings this call reads and writes, for example windows-1251 or utf-8, sent as the X-MT4-Text-Encoding header.");
+            sb.AppendLine("        Overrides the session default set with Connect-MyWebApi -Mt4TextEncoding. Omitted everywhere, the trade platform connection's configured encoding is used.");
+            sb.AppendLine("        The choice applies to this call only, in both directions (answer and request strings). The name is not checked by the module: an empty or unsupported name (UTF-16 and UTF-32 included) is refused by the server with the Validation error, and nothing falls back to another encoding.");
+            sb.AppendLine("        The header is part of the Idempotency-Key fingerprint: the same -IdempotencyKey with another encoding is refused as a Conflict.");
         }
         sb.AppendLine("    .PARAMETER RequestTimeout");
         sb.AppendLine($"        How long the server waits for the trading platform, in seconds ({Num(timeout.Min)}-{Num(timeout.Max)}).");
@@ -233,6 +245,7 @@ for (int idx = 0; idx < collected.Count; idx++)
         paramLines.Add("        [Parameter()][int] $CacheTimeout");
         paramLines.Add("        [Parameter()][string] $IdempotencyKey");
         paramLines.Add($"        [Parameter()][ValidateRange({Num(timeout.Min)}, {Num(timeout.Max)})][double] $RequestTimeout");
+        if (mt4Encoding is not null) paramLines.Add("        [Parameter()][string] $Mt4TextEncoding");
         sb.AppendLine(string.Join(",\n", paramLines));
         sb.AppendLine("    )");
 
@@ -270,6 +283,11 @@ for (int idx = 0; idx < collected.Count; idx++)
         sb.AppendLine("    if ($PSBoundParameters.ContainsKey('CacheTimeout')) { $reqArgs.CacheTimeout = $CacheTimeout }");
         sb.AppendLine("    if ($PSBoundParameters.ContainsKey('IdempotencyKey')) { $reqArgs.IdempotencyKey = $IdempotencyKey }");
         sb.AppendLine("    if ($PSBoundParameters.ContainsKey('RequestTimeout')) { $reqArgs.RequestTimeout = $RequestTimeout }");
+        if (mt4Encoding is not null)
+        {
+            sb.AppendLine("    $reqArgs.AcceptsMt4TextEncoding = $true");
+            sb.AppendLine("    if ($PSBoundParameters.ContainsKey('Mt4TextEncoding')) { $reqArgs.Mt4TextEncoding = $Mt4TextEncoding }");
+        }
         sb.AppendLine("    Invoke-MyWebApiRequest -Connection $Connection @reqArgs");
         sb.AppendLine("}");
 
@@ -324,6 +342,19 @@ static (bool Required, bool IsObject, string? Description) ReadRequestBody(JsonE
 }
 
 static string Num(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+// Returns the description of a header parameter the operation documents, or null when it does not.
+static string? ReadHeaderDescription(JsonElement op, string headerName)
+{
+    if (!op.TryGetProperty("parameters", out var ps) || ps.ValueKind != JsonValueKind.Array) return null;
+    foreach (var p in ps.EnumerateArray())
+    {
+        if (!p.TryGetProperty("in", out var inEl) || inEl.GetString() != "header") continue;
+        if (!string.Equals(p.GetProperty("name").GetString(), headerName, StringComparison.OrdinalIgnoreCase)) continue;
+        return p.TryGetProperty("description", out var d) ? (d.GetString() ?? "") : "";
+    }
+    return null;
+}
 
 // Reads the X-Request-Timeout header parameter the server documents on trade-platform operations:
 // accepted range and this operation's default (seconds), plus the operation kind from its
