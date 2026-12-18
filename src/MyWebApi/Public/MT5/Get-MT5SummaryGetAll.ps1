@@ -12,12 +12,15 @@ function Get-MT5SummaryGetAll {
     param(
         [Parameter()][object] $Connection,
         [Parameter()][string] $TradePlatform,
+        [Parameter()][string] $Currency,
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,
         [Parameter()][string] $IdempotencyKey,
         [Parameter()][ValidateRange(1, 300)][double] $RequestTimeout
     )
-    $reqArgs = @{ Method = 'Get'; Path = "/api/v2/MT5/{tradePlatform}/SummaryGetAll"; TradePlatform = $TradePlatform; DefaultRequestTimeout = 30 }
+    $q = @{}
+    if ($PSBoundParameters.ContainsKey('Currency')) { $q['currency'] = $Currency }
+    $reqArgs = @{ Method = 'Get'; Path = "/api/v2/MT5/{tradePlatform}/SummaryGetAll"; TradePlatform = $TradePlatform; Query = $q; DefaultRequestTimeout = 30 }
     if ($PSBoundParameters.ContainsKey('CacheId')) { $reqArgs.CacheId = $CacheId }
     if ($PSBoundParameters.ContainsKey('CacheTimeout')) { $reqArgs.CacheTimeout = $CacheTimeout }
     if ($PSBoundParameters.ContainsKey('IdempotencyKey')) { $reqArgs.IdempotencyKey = $IdempotencyKey }
