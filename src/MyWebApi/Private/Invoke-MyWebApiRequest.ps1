@@ -215,6 +215,8 @@ function Invoke-MyWebApiRequest {
         [string]    $IdempotencyKey,
         [ValidateRange(1, 300)][double] $RequestTimeout,
         [ValidateRange(1, 300)][double] $DefaultRequestTimeout,
+        [string]    $Mt4TextEncoding,
+        [switch]    $AcceptsMt4TextEncoding,
         [switch]    $All,
         [object]    $Connection
     )
@@ -267,6 +269,16 @@ function Invoke-MyWebApiRequest {
     if ($IdempotencyKey) { $headers['Idempotency-Key'] = $IdempotencyKey }
     if ($null -ne $requestedTimeout) {
         $headers['X-Request-Timeout'] = ([double]$requestedTimeout).ToString('0.###', [System.Globalization.CultureInfo]::InvariantCulture)
+    }
+
+    # * Text encoding of MT4 v2 calls: only a cmdlet whose operation documents the header passes
+    #   -AcceptsMt4TextEncoding, so MT5 and v1 calls never carry it. The cmdlet's -Mt4TextEncoding
+    #   wins over the session default; with neither, no header is sent. The name is not validated
+    #   here: the server answers Validation for an empty or unsupported one.
+    if ($AcceptsMt4TextEncoding) {
+        $textEncoding = if ($PSBoundParameters.ContainsKey('Mt4TextEncoding')) { $Mt4TextEncoding }
+                        else { Get-MyWebApiContextProperty -Context $ctx -Name 'Mt4TextEncoding' }
+        if ($null -ne $textEncoding) { $headers['X-MT4-Text-Encoding'] = [string]$textEncoding }
     }
 
     $q = @{}

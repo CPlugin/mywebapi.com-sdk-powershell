@@ -12,6 +12,12 @@ function Connect-MyWebApi {
         (1-300), sent as the X-Request-Timeout header on every REST call of this connection.
         A cmdlet's own -RequestTimeout wins. Omit it to let the server apply each operation's
         default (trade 5 s, read 10 s, change 15 s, history 30 s, maintenance 60 s).
+    .PARAMETER Mt4TextEncoding
+        Session default for the text encoding of the 8-bit strings MT4 v2 calls read and write, for
+        example windows-1251 or utf-8, sent as the X-MT4-Text-Encoding header on MT4 v2 calls of this
+        connection only; MT5 and v1 calls never carry it. A cmdlet's own -Mt4TextEncoding wins.
+        Omit it to use the trade platform connection's configured encoding. The name is not checked
+        by the module: the server refuses an empty or unsupported name with the Validation error.
     .PARAMETER HttpTimeoutSeconds
         Deadline of one HTTP call, in seconds (default 30). When omitted, trading platform calls
         get the operation's server timeout plus 30 s if that is longer, so the server's own answer
@@ -33,7 +39,8 @@ function Connect-MyWebApi {
         [Parameter()][ValidateRange(1, 600)][int] $HttpTimeoutSeconds = 30,
         [Parameter()][ValidateRange(1, 3600)][int] $RealtimeTimeoutSeconds = 30,
         [Parameter()][ValidateRange(0, 3)][int] $MaxGetRetries = 2,
-        [Parameter()][ValidateRange(1, 300)][double] $RequestTimeout
+        [Parameter()][ValidateRange(1, 300)][double] $RequestTimeout,
+        [Parameter()][string] $Mt4TextEncoding
     )
 
     if ($Environment) {
@@ -75,6 +82,7 @@ function Connect-MyWebApi {
         RealtimeTimeoutSeconds = $RealtimeTimeoutSeconds
         MaxGetRetries        = $MaxGetRetries
         RequestTimeout       = if ($PSBoundParameters.ContainsKey('RequestTimeout')) { $RequestTimeout } else { $null }
+        Mt4TextEncoding      = if ($PSBoundParameters.ContainsKey('Mt4TextEncoding')) { $Mt4TextEncoding } else { $null }
         CancellationSource    = [System.Threading.CancellationTokenSource]::new()
         RefreshGate          = [System.Threading.SemaphoreSlim]::new(1, 1)
         Disposed             = $false

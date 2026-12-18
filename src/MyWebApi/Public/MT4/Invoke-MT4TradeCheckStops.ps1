@@ -5,6 +5,11 @@ function Invoke-MT4TradeCheckStops {
     .PARAMETER Body
         Trade transaction shape - same shape as `TradeTransaction`.
         Pass any value that ConvertTo-Json can serialize (a hashtable or [pscustomobject] for an object).
+    .PARAMETER Mt4TextEncoding
+        Text encoding of the 8-bit strings this call reads and writes, for example windows-1251 or utf-8, sent as the X-MT4-Text-Encoding header.
+        Overrides the session default set with Connect-MyWebApi -Mt4TextEncoding. Omitted everywhere, the trade platform connection's configured encoding is used.
+        The choice applies to this call only, in both directions (answer and request strings). The name is not checked by the module: an empty or unsupported name (UTF-16 and UTF-32 included) is refused by the server with the Validation error, and nothing falls back to another encoding.
+        The header is part of the Idempotency-Key fingerprint: the same -IdempotencyKey with another encoding is refused as a Conflict.
     .PARAMETER RequestTimeout
         How long the server waits for the trading platform, in seconds (1-300).
         Default for this operation: 5 s (trade operation).
@@ -20,7 +25,8 @@ function Invoke-MT4TradeCheckStops {
         [Parameter()][Nullable[guid]] $CacheId,
         [Parameter()][int] $CacheTimeout,
         [Parameter()][string] $IdempotencyKey,
-        [Parameter()][ValidateRange(1, 300)][double] $RequestTimeout
+        [Parameter()][ValidateRange(1, 300)][double] $RequestTimeout,
+        [Parameter()][string] $Mt4TextEncoding
     )
     if (-not $PSCmdlet.ShouldProcess('MT4/TradeCheckStops')) { return }
     $q = @{}
@@ -30,5 +36,7 @@ function Invoke-MT4TradeCheckStops {
     if ($PSBoundParameters.ContainsKey('CacheTimeout')) { $reqArgs.CacheTimeout = $CacheTimeout }
     if ($PSBoundParameters.ContainsKey('IdempotencyKey')) { $reqArgs.IdempotencyKey = $IdempotencyKey }
     if ($PSBoundParameters.ContainsKey('RequestTimeout')) { $reqArgs.RequestTimeout = $RequestTimeout }
+    $reqArgs.AcceptsMt4TextEncoding = $true
+    if ($PSBoundParameters.ContainsKey('Mt4TextEncoding')) { $reqArgs.Mt4TextEncoding = $Mt4TextEncoding }
     Invoke-MyWebApiRequest -Connection $Connection @reqArgs
 }
