@@ -198,6 +198,20 @@ try {
 
 Real-time hub calls addressed to a trading platform (and the v2 hub connect) are failed by the server after 60 s; streams are not affected. `-RealtimeTimeoutSeconds` / `-TimeoutSeconds` above that therefore do not extend those calls.
 
+## MT4 text encoding
+
+MT4 v2 calls read and write 8-bit strings (names, comments, groups). By default the server uses the encoding configured on the trade platform connection. To choose another one for a call, pass `-Mt4TextEncoding` (for example `windows-1251` or `utf-8`); it is sent as the `X-MT4-Text-Encoding` header and applies to that call only, to the strings in the answer and to the strings you send. Only the MT4 v2 cmdlets that accept it have the parameter (`Get-Help <cmdlet> -Parameter Mt4TextEncoding`); MT5 cmdlets and v1 calls ignore the header and never receive it.
+
+Set a default for a whole session with `Connect-MyWebApi -Mt4TextEncoding`; a cmdlet's own value wins, and with neither no header is sent.
+
+```powershell
+$session = Connect-MyWebApi -Environment Production -ClientId $id -ClientSecret $secret -Mt4TextEncoding windows-1251
+Get-MT4UserRecordGet -Connection $session -TradePlatform $tp -Login 42                          # decoded as windows-1251
+Get-MT4UserRecordGet -Connection $session -TradePlatform $tp -Login 42 -Mt4TextEncoding utf-8   # this call as utf-8
+```
+
+The module does not check the name: an empty or unsupported name (UTF-16 and UTF-32 are not supported) is refused by the server with the `Validation` error, and there is no fallback to another encoding. The header is part of the `-IdempotencyKey` check: the same key with a different encoding is refused as a `Conflict`.
+
 ## Real-time streaming
 
 ```powershell

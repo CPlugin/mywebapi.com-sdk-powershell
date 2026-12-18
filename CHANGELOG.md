@@ -2,6 +2,20 @@
 
 All notable changes to the `MyWebApi` PowerShell module. The module follows [semver](https://semver.org/); while it is at `0.x`, a minor release may contain breaking changes.
 
+## [0.11.0] - 2026-12-18
+
+Regenerated from the WebAPI v2 specification of 18.12.2026 (the same 453 paths and 456 generated cmdlets; 469 exported functions). MT4 v2 calls can now choose the text encoding of the 8-bit strings they read and write.
+
+### Added
+
+- `-Mt4TextEncoding` on the 175 MT4 v2 cmdlets whose operation accepts it, for example `Get-MT4UserRecordGet -Login 42 -Mt4TextEncoding windows-1251`. It is sent as the `X-MT4-Text-Encoding` header and applies to that call only, in both directions: strings in the answer are decoded with it and strings you send are encoded with it. Without it the encoding configured on the trade platform connection is used, as before.
+- `Connect-MyWebApi -Mt4TextEncoding <name>` sets a default for a whole session (also for a session passed with `-Connection`). It is sent on those MT4 v2 calls only, never on MT5 or v1 calls, and a cmdlet's own `-Mt4TextEncoding` wins. Without either, no header is sent.
+- The module does not check the name. The server answers `Validation` for an empty or unsupported name (UTF-16 and UTF-32 are not supported) and does not fall back to another encoding. The header is part of the `-IdempotencyKey` check: the same key sent with a different encoding is refused as a `Conflict` instead of replaying the first answer.
+
+### Changed
+
+- The specification now lists the production host (`https://cloud.mywebapi.com`) and the sandbox (`https://pre.mywebapi.com`). The module's addresses are unchanged: `-Environment Production` and `-Environment Staging` still point at those same hosts, and `-BaseUrl` is used as given.
+
 ## [0.10.0] - 2026-12-15
 
 Regenerated from the WebAPI v2 specification of 15.12.2026 (453 paths, 456 generated cmdlets, 469 exported functions). The v2 records publish their reserved blocks and platform identifiers, and the real-time payloads follow the expanded records: an account record carries its credentials, a trade record its conversion and API data, and a symbol record its whole session calendar.
